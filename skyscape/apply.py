@@ -22,6 +22,7 @@ STATE = Path.home() / ".local" / "state" / "skyscape"
 RENDERS = STATE / "renders"
 BACKUP = STATE / "backup.json"
 DISABLED = STATE / "disabled"
+DEBUG = STATE / "debug"
 MONITOR_CONFIGS = Path.home() / ".config" / "caelestia" / "monitors"
 GLOBAL_PATH = Path.home() / ".local" / "state" / "caelestia" / "wallpaper" / "path.txt"
 IMAGE_CACHE = Path.home() / ".cache" / "caelestia" / "imagecache"
@@ -50,6 +51,22 @@ class Layout:
             layout.append((m["name"], m["x"] - left, m["width"]))
         width = max(x + w for _, x, w in layout)
         return cls(layout, width, heights.pop())
+
+
+def debug_scene() -> str | None:
+    """The scene pinned by `skyscape debug`, or None when following the real sky."""
+    try:
+        return DEBUG.read_text().strip() or None
+    except OSError:
+        return None
+
+
+def set_debug_scene(name: str | None) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    if name:
+        DEBUG.write_text(name)
+    else:
+        DEBUG.unlink(missing_ok=True)
 
 
 def enabled() -> bool:
@@ -131,9 +148,16 @@ def _prune(keep: int) -> None:
 
 
 def apply(pano: Image.Image, layout: Layout) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "apply.lock", "w") as lock:  # the daemon and `skyscape debug` may race
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _apply(pano, layout)
+
+
+def _apply(pano: Image.Image, layout: Layout) -> None:
     _backup(layout)
     RENDERS.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d%H%M%S")
+    stamp = time.strftime("%Y%m%d%H%M%S") + f"{time.time() % 1:.3f}"[2:]
     full = RENDERS / f"{stamp}_panorama.png"
     pano.save(full)
     for name, x, w in layout.monitors:

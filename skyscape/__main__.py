@@ -4,6 +4,8 @@
   skyscape apply   [--at TIME] [--weather PRESET]             render and set it as wallpaper + theme
   skyscape daemon                                             apply every few minutes while enabled
   skyscape on | off | status                                  enable, or disable and restore the old wallpaper
+  skyscape debug [next | prev | NAME | list | off]            pin a test scene on the screens (default: next);
+                                                              the daemon pauses until `skyscape debug off`
 """
 
 import argparse
@@ -17,6 +19,24 @@ from .render import render, to_image
 
 SCALE = 8
 INTERVAL_MIN = 10
+
+# test scenes for `skyscape debug`: (name, month-day and time, weather preset)
+SCENES = [
+    ("dawn", "12-20T07:55", "fair"),
+    ("spring-morning", "04-05T09:30", "fair"),
+    ("summer-noon", "06-20T13:30", "fair"),
+    ("summer-golden-hour", "06-20T20:15", "fair"),
+    ("summer-storm", "07-15T18:00", "storm"),
+    ("autumn-afternoon", "10-25T15:30", "fair"),
+    ("fog-morning", "11-05T08:30", "fog"),
+    ("winter-noon", "12-20T12:30", "cloudy"),
+    ("winter-sunset", "12-20T16:30", "fair"),
+    ("dusk", "12-20T16:55", "clear"),
+    ("rainy-evening", "12-20T17:00", "rain"),
+    ("night", "12-20T22:00", "clear"),
+    ("snowy-day", "01-15T11:00", "snowy"),
+    ("snowfall-night", "01-15T21:00", "snow"),
+]
 
 
 def parse_when(text: str | None) -> datetime:
@@ -38,6 +58,10 @@ def conditions(args) -> tuple[float, float, wx.Weather]:
 
 
 def panorama(args, layout):
+    scene = wall.debug_scene() if args.command in ("daemon", "debug") else None
+    if scene:
+        _, at, preset = next(sc for sc in SCENES if sc[0] == scene)
+        args.at, args.weather = f"{datetime.now().year}-{at}", preset
     lat, lon, weather = conditions(args)
     when = parse_when(args.at)
     width = layout.width // SCALE
@@ -47,7 +71,8 @@ def panorama(args, layout):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="skyscape", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status"])
+    ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status", "debug"])
+    ap.add_argument("scene", nargs="?", help="for debug: next, prev, a scene name, list or off")
     ap.add_argument("--at", help="local time, HH:MM or ISO date-time (default now)")
     ap.add_argument("--weather", choices=sorted(wx.PRESETS), help="ignore the real weather")
     ap.add_argument("--lat", type=float)
@@ -77,6 +102,42 @@ def main(argv=None):
         print("on" if wall.enabled() else "off")
     elif args.command == "daemon":
         daemon(args)
+    elif args.command == "debug":
+        debug(args)
+
+
+def notify(text: str) -> None:
+    import subprocess
+    subprocess.run(["notify-send", "-a", "skyscape", "-t", "2500", "skyscape", text], check=False)
+
+
+def debug(args):
+    names = [sc[0] for sc in SCENES]
+    cur = wall.debug_scene()
+    what = args.scene or "next"
+    if what == "list":
+        for n, at, preset in SCENES:
+            print(f"{'*' if n == cur else ' '} {n:20} {at.replace('T', ' ')}  {preset}")
+        return
+    if what == "off":
+        wall.set_debug_scene(None)
+        wall.apply(panorama(args, wall.Layout.detect(SCALE)), wall.Layout.detect(SCALE))
+        notify("debug off: following the real sky again")
+        print("debug off")
+        return
+    if what in ("next", "prev"):
+        i = names.index(cur) if cur in names else (-1 if what == "next" else 0)
+        name = names[(i + (1 if what == "next" else -1)) % len(names)]
+    elif what in names:
+        name = what
+    else:
+        raise SystemExit(f"unknown scene {what!r}; try `skyscape debug list`")
+    wall.set_debug_scene(name)
+    layout = wall.Layout.detect(SCALE)
+    wall.apply(panorama(args, layout), layout)
+    n = names.index(name) + 1
+    notify(f"debug {n}/{len(names)}: {name}")
+    print(f"{n}/{len(names)} {name}")
 
 
 def daemon(args):
@@ -85,7 +146,7 @@ def daemon(args):
         while True:
             now = datetime.now()
             slot = (now.date(), now.hour, now.minute // INTERVAL_MIN)
-            if wall.enabled() and slot != last:
+            if wall.enabled() and not wall.debug_scene() and slot != last:
                 last = slot  # on failure, wait for the next slot instead of retrying every tick
                 try:
                     layout = wall.Layout.detect(SCALE)
