@@ -149,8 +149,10 @@ def paint_sky(view: View, s: Sky, when: datetime, seed, star_mask=None):
     low = float(np.clip(1 - abs(el - 1) / 16, 0, 1))
     g = np.exp(-(((xx - sx) / (w * 0.9)) ** 2) - ((yy - max(sy, hz * 0.7)) / (h * 0.22)) ** 2) * (0.15 + 0.75 * low)
     g = g * (1 - 0.7 * s.cloudiness) * (el > -12)
-    t = steps(t, 12)
-    g = steps(g, 14)
+    # the sky is a wide flat area: a dither strip as wide as on a round object makes rows
+    # of dots across it (codixel), so here only about one row where two bands meet
+    t = steps(t, 12, strip=0.12)
+    g = steps(g, 14, strip=0.12)
     img = mix(zen, hor, t[..., None])
     img = 1 - (1 - img) * (1 - glow * g[..., None])
     grey = lum(img)[..., None] * np.array([0.92, 0.95, 1.0], np.float32)
@@ -382,7 +384,7 @@ def shade(c: Canvas, L: Light):
     su = s.summer
     sunlit = np.choose(np.clip(sunlit, 0, 2).astype(np.int8), [0.0, 0.45 + 0.15 * su, 0.8 + 0.2 * su]).astype(np.float32)
     # sky light comes from above: what faces up gets more of it (lit tree tops at dusk)
-    hemi = 1 + 0.3 * np.clip(-n[..., 1], 0, 1)
+    hemi = 1 + 0.3 * np.round(np.clip(-n[..., 1], 0, 1) * 2) / 2  # three steps, not a smooth ramp
     # sunlit faces take the sun's warm colour, shade the sky's cool one: where the sun hits,
     # less of the blue sky light, or sunny roofs go pale blue and read as snow
     sky_part = c.occ * hemi * (1 - 0.5 * sunlit)

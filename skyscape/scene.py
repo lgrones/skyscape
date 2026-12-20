@@ -404,7 +404,11 @@ class Lookout:
         if kind == "shop":
             floors = min(floors, 4)
         wall = APARTMENT_WALLS[kind][rng.integers(len(APARTMENT_WALLS[kind]))]
-        wall = scale(wall, rng.uniform(0.9, 1.06))  # neighbours differ a little
+        # neighbours differ a little, by one of three fixed steps: a continuous jitter gave
+        # every block its own colours (1300 albedos in the city) instead of a palette
+        # (the same draw as before, snapped, so the layout doesn't move)
+        u = rng.uniform(0.9, 1.06)
+        wall = scale(wall, min((0.92, 0.99, 1.06), key=lambda v: abs(v - u)))
         fh = max(2, round(2.2 * s))
         top = max(cap, base - floors * fh - 1)
         right = x + bw / 2 < self.w / 2
@@ -664,7 +668,8 @@ class Lookout:
             depth = (y - outline(x)) / max(1.0, bottom - outline(x))  # 0 on the outline .. 1 deep
             light = (1 - depth) * 0.8 + (cx - x) / half * 0.25 + rng.uniform(-0.15, 0.15)
             col = ramp[2] if light > 0.62 else ramp[1] if light > 0.25 else ramp[0]
-            lc.blob(x, y + r * 0.6, r, r * 0.8, col, rng, ragged=0.2, occ=0.75 + 0.2 * (1 - depth))
+            occ = (0.75, 0.85, 0.95)[min(2, int((1 - depth) * 3))]  # three steps, like the ramp
+            lc.blob(x, y + r * 0.6, r, r * 0.8, col, rng, ragged=0.2, occ=occ)
 
     def foreground(self, c: Canvas):
         rng = self.rng(4)
