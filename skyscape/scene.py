@@ -148,46 +148,43 @@ class Lookout:
                              for cx, hw, hh in self.RIDGE_HUMPS)
                 c.rect(x, round(y), x + 1, base + 4, col, normal=flat)
 
-    # the cone's profile, measured off the concept painting: distance from the axis as a
-    # share of the half-width -> drop below the summit as a share of the height
-    FUJI = ((0, .06, .12, .18, .24, .3, .36, .42, .48, .55, .67, .79, 1),
-            (0, .045, .11, .25, .43, .5, .61, .7, .8, .84, .89, .93, 1))
+    # Fuji measured off a photo (refs/fuji_photo.png) at 22 px tall: px out from the axis ->
+    # px below the summit. A narrow top and straight 30-degree slopes, then the long
+    # skirts of the concept painting from 36 px out.
+    FUJI = ((0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 35.7, 41.7, 47.6, 54.6, 66.5, 78.4, 99.2),
+            (0, .1, 1.1, 2.1, 3.3, 4.5, 5.6, 6.7, 7.7, 8.6, 9.3, 9.9, 10.7, 11.4, 12, 12.3, 12.7, 13.4, 15.4, 17.6, 18.5,
+             19.5, 20.4, 21.96))
+    # the winter snowline, px below the summit, per column from -12 to +16 px out (same
+    # photo): nearly level, a little lower on the right, ragged by a pixel here and there
+    FUJI_SNOWLINE = (6.2, 5.5, 6.3, 6.2, 5.9, 5.7, 5.5, 4.9, 4.5, 5.6, 5.6, 5.4, 5.6, 5.9, 6.5,
+                     6.4, 5.9, 5.9, 6.4, 7.3, 7.1, 7.7, 7.9, 7.6, 7.8, 7.0, 7.1, 7.5, 7.9)
 
     def volcano(self, c: Canvas):
-        """A lone snow-capped cone on the far right, like the one in every Kanto sunset:
-        rounded summit, a steep upper cone, long gentle skirts; snow in streaks."""
+        """Mount Fuji on the far right, as on a clear winter day from Tokyo: a narrow
+        summit, straight upper slopes, long skirts, and a snow cap with a ragged edge."""
         cx = self.w * (0.81 if self.screens >= 3 else 0.75)
-        height, half = self.h * 0.122, self.screen * 0.31
-        snow_share = 0.15 if self.month in (7, 8, 9) else 0.35 if self.month in (6, 10) else 0.55
-        rng = self.rng(8)
+        sx, sy = self.screen * 0.31 / 99.2, self.h * 0.122 / 21.96  # photo px -> ours
+        half = 99.2 * sx
+        # winter cap from the photo; thinner in spring and autumn, a trace in summer
+        snow_amt = 0.25 if self.month in (7, 8, 9) else 0.6 if self.month in (6, 10) else 1.0
         c.z, c.t = 0.79, SOLID  # nearer than its distance, or the haze swallows it
-        rock, snow = (126, 122, 210), (236, 232, 244)
+        rock, snow = (112, 110, 158), (246, 238, 232)
         tops = {}
         for x in range(int(cx - half), int(cx + half) + 1):
-            d = abs(x - cx) / half
-            if d >= 1:
+            if abs(x - cx) >= half:
                 continue
-            top = tops[x] = round(self.horizon - height * (1 - float(np.interp(d, *self.FUJI))))
-            c.rect(x, top, x + 1, self.horizon + 2, rock, normal=self._slope(x, cx))
-        # snow: a cap over the summit, then rays down the fall lines from the summit, with
-        # bare rock between them; near the top the rays merge into a snowfield
-        peak, deep = min(tops.values()), height * snow_share
-        for x in range(round(cx - 6), round(cx + 7)):
-            self._snow(c, x, tops[x], tops[x] + 2, snow, cx)
-        dx = -half * 0.3
-        while dx < half * 0.3:
-            end_x = cx + dx
-            # rays end a little below the outline, the centre ones longest
-            reach = deep * rng.uniform(0.7, 1.1) * (1 - abs(dx) / half * 2.2)
-            end_y = max(tops[round(end_x)] + 1.5, peak + reach)
-            if end_y - tops[round(end_x)] < reach + 2 and reach > 2:
-                steps = int(max(abs(dx), end_y - peak)) + 1
-                for i in range(steps + 1):  # one pixel per step: corner-to-corner diagonals
-                    x = round(cx + dx * i / steps)
-                    y = round(peak + (end_y - peak) * i / steps)
-                    if y >= tops[x]:
-                        self._snow(c, x, y, y + 1, snow, cx)
-            dx += rng.uniform(2.6, 4.2)
+            tops[x] = round(self.horizon - self.h * 0.122 + float(np.interp(abs(x - cx) / sx, *self.FUJI)) * sy)
+            c.rect(x, tops[x], x + 1, self.horizon + 2, rock, normal=self._slope(x, cx))
+        # snow cap: from the outline down to the snowline
+        line = self.FUJI_SNOWLINE
+        for x in tops:
+            o = (x - cx) / sx + 12
+            if not 0 <= o <= len(line) - 1:
+                continue
+            drop = float(np.interp(o, range(len(line)), line)) * sy * snow_amt
+            bottom = round(self.horizon - self.h * 0.122 + drop)
+            if bottom > tops[x]:
+                self._snow(c, x, tops[x], bottom, snow, cx)
 
     @staticmethod
     def _slope(x, cx):

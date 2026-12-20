@@ -413,7 +413,9 @@ def shade(c: Canvas, L: Light):
     glow = max(0.0, 1 - abs(el + 2) / 5) * (1 - 0.8 * s.cloudiness)
     if glow > 0:
         peak = c.tag == PEAK
-        lit[peak] = mix(lit[peak], c.alb[peak] * np.array([1.08, 0.74, 0.62], np.float32), 0.95 * glow)
+        # brighter than the sky behind it, and the flank turned from the sun a step darker
+        side = np.where(c.nrm[peak][:, 0] * L.sun_dir[0] >= 0, 1.0, 0.93)[:, None]
+        lit[peak] = mix(lit[peak], c.alb[peak] * np.array([1.1, 0.8, 0.7], np.float32) * side, 0.95 * glow)
     return lit, emit, on, alt
 
 
