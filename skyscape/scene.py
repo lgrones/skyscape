@@ -134,7 +134,7 @@ class Lookout:
         flat = norm((0, -0.55, 0.8))
         base = self.horizon
         for z, col, lift, humps, wobble in (
-            (0.86, (176, 160, 218), self.RIDGE, True, 1.5),   # far ridge
+            (0.86, (180, 166, 206), self.RIDGE, True, 1.5),   # far ridge
             (0.8, (124, 108, 178), 4.0, False, 3.0),         # near ridge
         ):
             c.z, c.t = z, SOLID
@@ -161,29 +161,42 @@ class Lookout:
         snow_share = 0.15 if self.month in (7, 8, 9) else 0.35 if self.month in (6, 10) else 0.55
         rng = self.rng(8)
         c.z, c.t = 0.79, SOLID  # nearer than its distance, or the haze swallows it
-        rock, snow = (150, 140, 218), (236, 232, 244)
-        fingers = rng.uniform(0.15, 1.0, 64)  # snow streak lengths
+        rock, snow = (126, 122, 210), (236, 232, 244)
+        tops = {}
         for x in range(int(cx - half), int(cx + half) + 1):
             d = abs(x - cx) / half
             if d >= 1:
                 continue
-            top = round(self.horizon - height * (1 - float(np.interp(d, *self.FUJI))))
-            n = norm(((0.35 if x > cx else -0.35), -0.5, 0.8))
-            c.rect(x, top, x + 1, self.horizon + 2, rock, normal=n)
-            # snow: a 2-3 px cap at the summit, then 1-px streaks down the slope with
-            # bare rock between them; streaks thin out and shorten away from the top
-            reach = height * snow_share * 0.55 * (1 - d * 2.6)
-            streak = fingers[int(x - cx + 64) % 64] if x % (2 if d < 0.3 else 3) == 0 else 0.0
-            depth = max(3 * (1 - d * 6), reach * streak)
-            if depth >= 1:
-                c.t = PEAK
-                c.rect(x, top, x + 1, top + round(depth), snow, normal=n)
-                c.t = SOLID
-                if reach * streak > 4 and fingers[int(x * 7) % 64] > 0.6:  # a snowfield left below a gully
-                    y0 = top + round(depth) + 2
-                    c.t = PEAK
-                    c.rect(x, y0, x + 1, y0 + 1, snow, normal=n)
-                    c.t = SOLID
+            top = tops[x] = round(self.horizon - height * (1 - float(np.interp(d, *self.FUJI))))
+            c.rect(x, top, x + 1, self.horizon + 2, rock, normal=self._slope(x, cx))
+        # snow: a cap over the summit, then rays down the fall lines from the summit, with
+        # bare rock between them; near the top the rays merge into a snowfield
+        peak, deep = min(tops.values()), height * snow_share
+        for x in range(round(cx - 6), round(cx + 7)):
+            self._snow(c, x, tops[x], tops[x] + 2, snow, cx)
+        dx = -half * 0.3
+        while dx < half * 0.3:
+            end_x = cx + dx
+            # rays end a little below the outline, the centre ones longest
+            reach = deep * rng.uniform(0.7, 1.1) * (1 - abs(dx) / half * 2.2)
+            end_y = max(tops[round(end_x)] + 1.5, peak + reach)
+            if end_y - tops[round(end_x)] < reach + 2 and reach > 2:
+                steps = int(max(abs(dx), end_y - peak)) + 1
+                for i in range(steps + 1):  # one pixel per step: corner-to-corner diagonals
+                    x = round(cx + dx * i / steps)
+                    y = round(peak + (end_y - peak) * i / steps)
+                    if y >= tops[x]:
+                        self._snow(c, x, y, y + 1, snow, cx)
+            dx += rng.uniform(2.6, 4.2)
+
+    @staticmethod
+    def _slope(x, cx):
+        return norm(((0.35 if x > cx else -0.35), -0.5, 0.8))
+
+    def _snow(self, c: Canvas, x, y0, y1, col, cx):
+        c.t = PEAK
+        c.rect(x, y0, x + 1, y1, col, normal=self._slope(x, cx))
+        c.t = SOLID
 
     def skyline(self, c: Canvas):
         """The far city on the horizon: a low band of blocks with a few mid-rises, all in
