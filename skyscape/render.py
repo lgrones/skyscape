@@ -285,6 +285,33 @@ def diamond_fuji(out, view, s, scene):
                 out[cy + dy, cx + dx] = core
 
 
+PLANET_COLOURS = {"venus": (1.0, 0.98, 0.9), "jupiter": (1.0, 0.97, 0.9), "mars": (1.0, 0.62, 0.45),
+                  "saturn": (0.98, 0.9, 0.7)}
+
+
+def planets(img, view, s, when, lat, lon):
+    """Venus, Mars, Jupiter and Saturn at their real places: steady points (planets don't
+    twinkle), Venus the brightest with a small glow and out from dusk, the others once
+    it's darker."""
+    h = img.shape[0]
+    for p in astro.planets(when, lat, lon):
+        if p.elevation < 1:
+            continue
+        need = 0.3 if p.name == "venus" else 0.6
+        a = float(np.clip((s.darkness - need) / 0.25, 0, 1)) * (1 - 0.9 * s.cloudiness)
+        if a <= 0:
+            continue
+        x, y = view.place(p)
+        x, y = int(x), int(y)
+        if not (1 <= x < view.w - 1 and 1 <= y < view.horizon - 2):
+            continue
+        col = np.array(PLANET_COLOURS[p.name], np.float32)
+        img[y, x] = mix(img[y, x], col, a)
+        if p.magnitude < -2:  # Venus and Jupiter: a faint cross of glow
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                img[y + dy, x + dx] = mix(img[y + dy, x + dx], col, a * (0.45 if p.name == "venus" else 0.25))
+
+
 def sun_disc(img, view, s):
     if s.sun.elevation < -2:
         return
@@ -652,6 +679,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     sky = paint_sky(view, s, when, seed, star_mask)
     rainbow(sky, view, s)
     moon_halo(sky, view, s)
+    planets(sky, view, s, when, lat, lon)
     L = light_for(s, sky, scene.horizon)
 
     lit, emit, on, alt = shade(c, L)
