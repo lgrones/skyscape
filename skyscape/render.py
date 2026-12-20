@@ -572,7 +572,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         # lamps, signs) spread a warm pool into the dark; in stepped rings that dither only
         # where two rings meet (codixel's effects), the brightest part small at the source
         wide = np.asarray(e8.filter(ImageFilter.GaussianBlur(8)), np.float32) / 255
-        glow = near * 0.55 + far * 0.6 + wide * 1.6
+        glow = near * 0.55 + far * 0.6 + wide * 1.1
         # step the brightness as one value and colour it after, or each channel steps at its
         # own radius and every light gets a red fringe
         amount = glow.max(-1)

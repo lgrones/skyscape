@@ -686,28 +686,34 @@ class Lookout:
 
         segs = []  # (x0, y0, x1, y1, width, depth)
 
-        def branch(x, y, ang, length, w, depth):
-            # a zelkova's vase: branches climb steeply and fan out; one that would poke out
-            # of the crown gets shorter, never bent along the outline (that reads as an umbrella)
-            for _ in range(8):
-                x2, y2 = x + math.cos(ang) * length, y - math.sin(ang) * length
-                if y2 >= outline(x2) + 1 and abs(x2 - cx) <= half:
+        def room(x, y, ang):  # how far a branch can grow this way before leaving the crown
+            d = 0.0
+            while d < height * 2:
+                px_, py_ = x + math.cos(ang) * (d + 0.5), y - math.sin(ang) * (d + 0.5)
+                if py_ < outline(px_) + 1 or abs(px_ - cx) > half - 1:
                     break
-                length *= 0.8
+                d += 0.5
+            return d
+
+        share = (0.45, 0.5, 0.6, 0.85)  # of the way to the crown's edge, per fork level
+
+        def branch(x, y, ang, w, depth):
+            # a zelkova's vase: each branch grows a share of the way to the crown's edge, so
+            # the twigs at the last fork reach almost to the outline and a bare crown fills
+            # the same shape as a leafy one
+            length = room(x, y, ang) * share[depth] * rng.uniform(0.9, 1.1)
             if length < 1.5:
                 return
+            x2, y2 = x + math.cos(ang) * length, y - math.sin(ang) * length
             segs.append((x, y, x2, y2, w, depth))
             if depth < 3:
                 for side in (-1, 1):
-                    a2 = ang + side * rng.uniform(0.2, 0.45)
-                    branch(x2, y2, a2, length * rng.uniform(0.6, 0.78), max(1, w - 1), depth + 1)
+                    branch(x2, y2, ang + side * rng.uniform(0.25, 0.5), max(1, w - 1), depth + 1)
 
         fork = top + height * 0.55
-        for k in range(5):  # fanned across the broad crown, the outer ones longer
+        for k in range(5):  # fanned across the broad crown
             u = (k - 2) / 2  # -1 .. 1
-            ang = math.pi / 2 - u * rng.uniform(0.8, 1.0)
-            reach = math.hypot(half * abs(u) * 0.85, height * 0.4)
-            branch(cx, fork, ang, reach * rng.uniform(0.75, 0.9), 2, 0)
+            branch(cx, fork, math.pi / 2 - u * rng.uniform(0.8, 1.0), 2, 0)
 
         # twigs: distance to the nearest outer branch, then the ordered dither by distance
         x0, x1, y0, y1 = int(cx - half) - 1, int(cx + half) + 2, int(top) - 1, int(fork) + 2
@@ -723,9 +729,9 @@ class Lookout:
             x, y = x0 + i, y0 + j
             if y < outline(x):
                 continue
-            if d <= 1.6:
+            if d <= 2.2:
                 on = (x + y) % 2 == 0
-            elif d <= 3.2:
+            elif d <= 4.2:
                 on = x % 2 == 0 and y % 2 == 0
             else:
                 continue
