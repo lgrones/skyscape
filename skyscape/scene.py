@@ -73,6 +73,8 @@ class Lookout:
         self.horizon = round(height * 0.655)
         self.rail_top = round(height * 0.79)
         self.focal = []  # x of landmarks the framing should keep clear
+        self.leaves = None  # optional separate Canvas for the framing trees' foliage
+        self.trunks = []  # x of each framing tree's root
         self.rows = 7
 
     def rng(self, salt: int):
@@ -706,22 +708,25 @@ class Lookout:
         x_top, _ = trunk[-1]
         for _ in range(4):
             pads.append((x_top + rng.uniform(-10, 10) * size, rng.uniform(-4, h * 0.1), 1.3 * size))
-        c.t = FOLIAGE
+        # foliage may go to its own canvas, so the live wallpaper can sway it
+        lc = self.leaves if self.leaves is not None else c
+        lc.t, lc.z = FOLIAGE, 0.01
+        self.trunks.append(root)
         for px_, py, k in pads:
             if sakura:
                 for _ in range(4):
                     r = rng.uniform(5, 9) * k
-                    c.blob(px_ + rng.uniform(-6, 6) * k, py + rng.uniform(-5, 2) * k, r, r * 0.85,
+                    lc.blob(px_ + rng.uniform(-6, 6) * k, py + rng.uniform(-5, 2) * k, r, r * 0.85,
                            crown[rng.integers(len(crown))], rng, ragged=0.8)
             else:
                 rx, ry = rng.uniform(8, 12) * k, rng.uniform(6, 8.5) * k
                 flat = py + ry * 0.3
                 for dx in (-0.45, 0.0, 0.45):  # a pad: wide, flat underneath, domed on top
-                    c.blob(px_ + dx * rx, py - abs(dx) * ry * 0.3, rx * 0.62, ry, crown[rng.integers(len(crown))], rng,
+                    lc.blob(px_ + dx * rx, py - abs(dx) * ry * 0.3, rx * 0.62, ry, crown[rng.integers(len(crown))], rng,
                            ragged=0.7, flat_below=flat)
                 for _ in range(int(6 * k)):  # needle tips catching light on top
-                    c.px(px_ + rng.uniform(-rx, rx) * 0.8, py - ry * rng.uniform(0.4, 0.9), tip_col, normal=UP)
-        c.t = SOLID
+                    lc.px(px_ + rng.uniform(-rx, rx) * 0.8, py - ry * rng.uniform(0.4, 0.9), tip_col, normal=UP)
+        lc.t = c.t = SOLID
         self._tree_spans.append((min(spans) - 6, max(spans) + 6))
 
     def dapple(self, c: Canvas, rng):

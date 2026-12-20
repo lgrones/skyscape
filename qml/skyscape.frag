@@ -1,0 +1,150 @@
+#version 440
+// One frame of the live wallpaper for one monitor, at art resolution (one fragment
+// per art pixel; the window scales the result up with nearest filtering).
+
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    float time;        // shared clock, seconds, wraps hourly
+    float elapsed;     // seconds since the layers were rendered
+    vec2 artSize;      // this monitor's art size
+    vec2 panoSize;     // whole panorama's art size
+    float offsetX;     // this monitor's x in the panorama
+    float cloudWidth;
+    float cloudMargin;
+    float cloudSpeed;  // art px per hour
+    float wind;        // km/h
+    float rain;        // 0..1
+    float snow;        // 0..1
+    float storm;       // 0 or 1
+    float slant;       // -1 or 1
+    float darkness;    // 0 day .. 1 night
+    vec4 trunks;       // x of framing-tree roots, -1000 when unused
+};
+
+layout(binding = 1) uniform sampler2D base;
+layout(binding = 2) uniform sampler2D clouds;
+layout(binding = 3) uniform sampler2D leaves;
+layout(binding = 4) uniform sampler2D fx;
+layout(binding = 5) uniform sampler2D alt;
+
+vec4 texel(sampler2D t, vec2 size, vec2 p) {
+    return texture(t, (floor(p) + 0.5) / size);
+}
+
+float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+// streaks or flakes falling along slanted columns; returns coverage 0..1
+float fall(vec2 p, float speed, float lean, float cell, float len, float density, float seed) {
+    float col = floor(p.x - lean * p.y);
+    float v = floor(p.y - speed * time);
+    float c = floor(v / cell);
+    float start = floor(hash(vec2(col, c + seed)) * (cell - len));
+    float present = step(hash(vec2(col + seed * 7.0, c)), density);
+    float within = v - c * cell - start;
+    return present * step(0.0, within) * step(within, len - 0.5);
+}
+
+void main() {
+    vec2 sp = floor(qt_TexCoord0 * artSize);
+    vec2 p = sp + vec2(offsetX, 0.0);
+    vec3 col = texel(base, panoSize, p).rgb;
+    vec4 f = texel(fx, panoSize, p);
+    bool sky = f.a > 0.5;
+    int kind = int(f.r * 255.0 + 0.5);
+    float rnd = f.g;
+    float lvl = f.b;
+    vec3 other = texel(alt, panoSize, p).rgb;
+
+    if (kind == 6) {  // stars twinkle against the sky beside them
+        vec3 bg = texel(base, panoSize, p + vec2(0.0, 2.0)).rgb;
+        float tw = 0.55 + 0.45 * sin(time * (1.3 + rnd * 2.5) + rnd * 60.0);
+        col = mix(bg, col, clamp(tw, 0.0, 1.0));
+    }
+
+    if (sky) {  // clouds drift on a strip that wraps around
+        float cx = mod(p.x + cloudMargin - cloudSpeed * elapsed / 3600.0, cloudWidth);
+        vec4 c = texel(clouds, vec2(cloudWidth, panoSize.y), vec2(cx, p.y));
+        col = mix(col, c.rgb, c.a);
+    }
+
+    // lights: windows switch on and off around the city, lamps and neon flicker,
+    // tower beacons blink, vending machines hum
+    if (kind == 1 && darkness > 0.45) {
+        float period = 70.0 + rnd * 260.0;
+        float slot = floor((time + rnd * 977.0) / period);
+        if (hash(vec2(rnd * 311.0, slot)) < 0.05)
+            col = other;
+    } else if (kind == 2 && lvl > 0.5) {
+        float tick = floor(time * 14.0);
+        float dip = step(0.985, hash(vec2(tick, rnd * 91.0))) * step(rnd, 0.35);
+        col = mix(col, other, dip * 0.8);
+    } else if (kind == 3 && lvl > 0.1) {
+        col *= 1.0 + 0.035 * sin(time * 9.0) + 0.02 * sin(time * 23.0);
+    } else if (kind == 4 && lvl > 0.5) {
+        float on = rnd < 0.45 ? step(0.3, fract(time * (0.35 + rnd) + rnd * 5.0)) : 1.0;
+        float buzz = step(0.992, hash(vec2(floor(time * 18.0), rnd * 53.0)));
+        col = mix(other, col, on * (1.0 - buzz));
+    } else if (kind == 5 && lvl > 0.5) {
+        float on = step(fract(time / 2.4 + rnd * 0.15), 0.42);
+        col = mix(other, col, on);
+    } else if (kind == 7) {  // river: glints sliding along the surface
+        float g = hash(vec2(floor(p.x / 2.0) + floor(time * 1.5), p.y));
+        col *= g > 0.94 ? 1.22 : 1.0;
+    }
+
+    // framing-tree foliage sways in blocks, more toward the branch tips
+    float d = min(min(abs(p.x - trunks.x), abs(p.x - trunks.y)), min(abs(p.x - trunks.z), abs(p.x - trunks.w)));
+    float reach = clamp(d / 45.0, 0.3, 1.0);
+    float amp = clamp(0.5 + wind / 16.0, 0.5, 3.0) * reach;
+    vec2 blk = floor(vec2(p.x / 10.0, p.y / 6.0));
+    float gust = 0.65 + 0.35 * sin(time * 0.21) * sin(time * 0.33 + 1.7);
+    float ph = time * (1.1 + 0.15 * sin(blk.y)) + blk.x * 0.55 + blk.y * 0.8;
+    float dx = floor(amp * gust * (sin(ph) + 0.3 * sin(ph * 2.3 + 1.0)) + 0.5);
+    float dy = floor(0.35 * amp * gust * sin(ph * 1.3 + 2.0) + 0.5);
+    vec4 lv = texel(leaves, panoSize, p - vec2(dx, dy));
+    if (lv.a < 0.5)
+        lv = texel(leaves, panoSize, p);  // keep the pads whole where a block slid away
+    col = mix(col, lv.rgb, lv.a);
+
+    // rain puddles ripple, drops splash on the path
+    if (rain > 0.0) {
+        if (kind == 8) {
+            float r = hash(vec2(p.x + floor(time * 8.0) * 13.0, p.y));
+            col = mix(col, vec3(0.8, 0.85, 0.95), step(1.0 - 0.05 * rain, r) * 0.55);
+        } else if (kind == 9) {
+            float r = hash(vec2(p.x * 1.3 + floor(time * 10.0) * 7.0, p.y));
+            col = mix(col, vec3(0.75, 0.8, 0.9), step(1.0 - 0.012 * rain, r) * 0.45);
+        }
+        vec3 rc = vec3(0.7, 0.76, 0.88);
+        float far = fall(p, 75.0, 0.22 * slant, 26.0, 3.0, 0.22 * rain, 1.0);
+        float near = fall(p, 120.0, 0.32 * slant, 34.0, 5.0, 0.12 * rain, 5.0);
+        col = mix(col, rc, far * 0.3);
+        col = mix(col, rc * 1.08, near * 0.45);
+    }
+    if (snow > 0.0) {
+        vec3 sc = vec3(0.96, 0.97, 1.0);
+        float sway = 1.5 * sin(time * 0.9 + floor(p.y / 40.0));
+        float far = fall(p + vec2(sway, 0.0), 12.0, 0.08 * slant, 22.0, 1.0, 0.3 * snow, 2.0);
+        vec2 q = floor((p + vec2(sway * 1.6, 0.0)) / 2.0);
+        float near = fall(q, 11.0, 0.1 * slant, 20.0, 1.0, 0.12 * snow, 9.0);
+        col = mix(col, sc, max(far * 0.75, near * 0.9));
+    }
+
+    if (storm > 0.5) {  // lightning: a double flicker every so often
+        float slotLen = 9.0;
+        float s = floor(time / slotLen);
+        float t = time - s * slotLen - hash(vec2(s, 3.0)) * 5.0;
+        float flash = step(hash(vec2(s, 1.0)), 0.4) * (step(0.0, t) * step(t, 0.09) + step(0.2, t) * step(t, 0.3));
+        col = mix(col, vec3(0.86, 0.88, 1.0), flash * (sky ? 0.45 : 0.22));
+    }
+
+    fragColor = vec4(col, 1.0) * qt_Opacity;
+}

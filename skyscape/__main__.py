@@ -9,13 +9,21 @@
 """
 
 import argparse
+import ctypes
+import os
+import signal
+import subprocess
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
+
+import numpy as np
 
 from . import apply as wall
 from . import weather as wx
-from .render import render, to_image
+from . import live
+from .render import composite, precip, render_layers, sky_state, to_image
 
 SCALE = 8
 INTERVAL_MIN = 10
@@ -66,7 +74,17 @@ def panorama(args, layout):
     when = parse_when(args.at)
     width = layout.width // SCALE
     height = layout.height // SCALE
-    return to_image(render(when, lat, lon, weather, width, height), SCALE)
+    layers = render_layers(when, lat, lon, weather, width, height)
+    flat = composite(layers)
+    precip(flat, sky_state(when, lat, lon, weather), when, 11)
+    return to_image(np.clip(flat, 0, 1), SCALE), layers
+
+
+def show(args, layout):
+    """Render once: static wallpaper + theme through caelestia, layers for the live wallpaper."""
+    image, layers = panorama(args, layout)
+    wall.apply(image, layout)
+    live.write(layers, layout, SCALE)
 
 
 def main(argv=None):
@@ -84,18 +102,17 @@ def main(argv=None):
 
     if args.command == "preview":
         layout = wall.Layout.detect(SCALE)
-        panorama(args, layout).save(args.output)
+        panorama(args, layout)[0].save(args.output)
         print(args.output)
     elif args.command == "apply":
-        layout = wall.Layout.detect(SCALE)
-        wall.apply(panorama(args, layout), layout)
+        show(args, wall.Layout.detect(SCALE))
     elif args.command == "on":
         wall.set_enabled(True)
-        layout = wall.Layout.detect(SCALE)
-        wall.apply(panorama(args, layout), layout)
+        show(args, wall.Layout.detect(SCALE))
         print("skyscape on; run `skyscape daemon` (started from Hyprland) to keep it updating")
     elif args.command == "off":
         wall.set_enabled(False)
+        live.clear()
         wall.restore()
         print("skyscape off; previous wallpapers restored")
     elif args.command == "status":
@@ -121,7 +138,7 @@ def debug(args):
         return
     if what == "off":
         wall.set_debug_scene(None)
-        wall.apply(panorama(args, wall.Layout.detect(SCALE)), wall.Layout.detect(SCALE))
+        show(args, wall.Layout.detect(SCALE))
         notify("debug off: following the real sky again")
         print("debug off")
         return
@@ -133,27 +150,54 @@ def debug(args):
     else:
         raise SystemExit(f"unknown scene {what!r}; try `skyscape debug list`")
     wall.set_debug_scene(name)
-    layout = wall.Layout.detect(SCALE)
-    wall.apply(panorama(args, layout), layout)
+    show(args, wall.Layout.detect(SCALE))
     n = names.index(name) + 1
     notify(f"debug {n}/{len(names)}: {name}")
     print(f"{n}/{len(names)} {name}")
 
 
+QML = Path(__file__).resolve().parent.parent / "qml"
+
+
+def _die_with_parent():
+    """Runs in the child: get SIGTERM when the daemon goes away, so no orphan wallpaper."""
+    libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    libc.prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+
+
+class LiveLayer:
+    """Keeps the animated wallpaper (qs -p qml/) running while skyscape is on."""
+
+    def __init__(self):
+        self.proc = None
+        self.next_try = 0.0
+
+    def tick(self, wanted: bool):
+        alive = self.proc is not None and self.proc.poll() is None
+        if wanted and not alive and time.monotonic() >= self.next_try:
+            log = open(Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "skyscape-qs.log", "w")
+            self.proc = subprocess.Popen(["qs", "-p", str(QML)], stdout=log, stderr=subprocess.STDOUT,
+                                         stdin=subprocess.DEVNULL, preexec_fn=_die_with_parent)
+            self.next_try = time.monotonic() + 30  # if it keeps dying, don't spin
+        elif not wanted and alive:
+            self.proc.terminate()
+
+
 def daemon(args):
     with wall.single_instance():
         last = None
+        layer = LiveLayer()
         while True:
+            layer.tick(wall.enabled())
             now = datetime.now()
             slot = (now.date(), now.hour, now.minute // INTERVAL_MIN)
             if wall.enabled() and not wall.debug_scene() and slot != last:
                 last = slot  # on failure, wait for the next slot instead of retrying every tick
                 try:
-                    layout = wall.Layout.detect(SCALE)
-                    wall.apply(panorama(args, layout), layout)
+                    show(args, wall.Layout.detect(SCALE))
                 except Exception as exc:
                     print(f"skyscape: {exc}", file=sys.stderr, flush=True)
-            time.sleep(20)
+            time.sleep(5)
 
 
 if __name__ == "__main__":

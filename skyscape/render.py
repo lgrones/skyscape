@@ -116,7 +116,7 @@ class View:
 # --- sky ----------------------------------------------------------------------
 
 
-def paint_sky(view: View, s: Sky, when: datetime, seed):
+def paint_sky(view: View, s: Sky, when: datetime, seed, star_mask=None):
     w, h, hz = view.w, view.h, view.horizon
     el = s.sun.elevation
     zen, hor, glow = key(ZENITH, el), key(HORIZ, el), key(GLOW, el)
@@ -135,13 +135,13 @@ def paint_sky(view: View, s: Sky, when: datetime, seed):
     img = mix(img, grey * (0.95 - 0.2 * s.weather.intensity), 0.8 * s.cloudiness)
     city = np.array([0.2, 0.14, 0.13], np.float32) * s.cloudiness * s.darkness
     img = img + city * (0.3 + 0.7 * t[..., None])
-    stars(img, view, s, when, seed)
+    stars(img, view, s, when, seed, star_mask)
     sun_disc(img, view, s)
     moon_disc(img, view, s)
     return np.clip(img, 0, 1)
 
 
-def stars(img, view, s, when, seed):
+def stars(img, view, s, when, seed, mask=None):
     vis = float(np.clip((-5 - s.sun.elevation) / 8, 0, 1)) * (1 - min(1, s.weather.cloud_cover / 85))
     if vis <= 0:
         return
@@ -155,6 +155,8 @@ def stars(img, view, s, when, seed):
         b = rng.random() ** 2.5
         fade = vis * (1 - y / view.horizon * 0.7)
         img[y, x] = mix(img[y, x], white, min(1, 0.3 + b) * fade)
+        if mask is not None:
+            mask[y, x] = True
         if b > 0.8 and 1 <= x < w - 1 and 1 <= y < h - 1:  # plus-shaped bright star
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 img[y + dy, x + dx] = mix(img[y + dy, x + dx], white, 0.55 * fade)
@@ -208,39 +210,74 @@ def moon_disc(img, view, s):
     _stamp(img, x, y, mask, colors, alpha)
 
 
+CLOUD_MARGIN = 80  # clouds live on a strip wider than the view and wrap around it
+
+
+def cloud_speed(weather: Weather) -> float:
+    """Art pixels per hour the clouds drift; positive is to the right. The view faces
+    south, so wind from the east (sin > 0) pushes clouds to the right."""
+    side = math.sin(math.radians(weather.wind_direction))
+    side = math.copysign(max(abs(side), 0.4), side or 1)
+    return float(np.clip(weather.wind_speed, 3, 40)) * 90 * side
+
+
 def draw_clouds(c: Canvas, view: View, s: Sky, when: datetime, seed):
+    """Draw onto a strip `view.w + 2 * CLOUD_MARGIN` wide; strip x = view x + CLOUD_MARGIN.
+    Positions follow the clock, so a strip rendered later lines up with one shifted live."""
     cover = 0 if s.weather.fog else s.weather.cloud_cover
     if cover < 3:
         return
-    w = view.w
+    span = c.w
     rng = np.random.default_rng([seed, when.year, when.timetuple().tm_yday])
-    hours = when.hour + when.minute / 60
+    drift = cloud_speed(s.weather) * when.timestamp() / 3600
     c.z, c.t = 1.0, CLOUD
-    pool = int(3 + w / 30)
+    pool = int(3 + view.w / 30)
     count = int(round(cover / 100 * pool))
     tall = when.month in (5, 6, 7, 8, 9)  # summer cumulus towers
-    span = w + 160
     for i in range(pool):
         x0, base = rng.uniform(0, span), rng.uniform(view.horizon * 0.2, view.horizon * 0.58)
-        size, speed = rng.uniform(0.7, 1.4), rng.uniform(3, 8)
+        size = rng.uniform(0.7, 1.4)
         heap = (rng.uniform(1.4, 2.6) if tall else rng.uniform(0.6, 1.2)) * size
         if i >= count:
             continue
-        cx = (x0 + speed * hours) % span - 80
+        cx = (x0 + drift) % span
         size *= 0.6 + 0.5 * cover / 100
         width = rng.uniform(14, 34) * size
+        puffs = []
         for _ in range(int(3 + width / 6)):  # flat base row
-            px = cx + rng.uniform(-width / 2, width / 2)
             r = rng.uniform(3, 6) * size
-            c.blob(px, base - r * 0.4, r * 1.3, r, (255, 255, 255), rng, ragged=0.35, flat_below=base)
+            puffs.append((cx + rng.uniform(-width / 2, width / 2), base - r * 0.4, r * 1.3, r, 0.35))
         for _ in range(int(2 + width / 9)):  # heaped top
-            px = cx + rng.uniform(-width / 3, width / 3)
             r = rng.uniform(4, 8) * heap
-            c.blob(px, base - r * 0.9 - rng.uniform(0, 4) * heap, r, r, (255, 255, 255), rng, ragged=0.3, flat_below=base)
+            puffs.append((cx + rng.uniform(-width / 3, width / 3), base - r * 0.9 - rng.uniform(0, 4) * heap, r, r, 0.3))
+        state = rng.bit_generator.state
+        for shift in (-span, 0, span):  # drawn three times so a cloud crossing the seam wraps
+            rng.bit_generator.state = state
+            for px, py, rx, ry, ragged in puffs:
+                c.blob(px + shift, py, rx, ry, (255, 255, 255), rng, ragged=ragged, flat_below=base)
     c.t = SKY
 
 
-# --- lighting -----------------------------------------------------------------
+def shade_clouds(c: Canvas, s: Sky) -> np.ndarray:
+    """RGBA strip: two tones, lit side toward the sun, blue undersides."""
+    el, weather = s.sun.elevation, s.weather
+    out = np.zeros((c.h, c.w, 4), np.float32)
+    cloud_px = c.tag == CLOUD
+    if not cloud_px.any():
+        return out
+    sun_dir = View.light_dir(s.sun)
+    cl_dir = np.array([sun_dir[0], sun_dir[1], 0.6], np.float32)
+    cl_lam = np.clip(np.einsum("hwc,c->hw", c.nrm, cl_dir / np.linalg.norm(cl_dir)), 0, 1)
+    q = steps(cl_lam * (0.35 + 0.65 * (1 - s.cloudiness)) * 1.25, 2)
+    dark_c, lit_c = key(CLOUD_DARK, el), key(CLOUD_LIT, el)
+    grey = 0.75 * s.cloudiness
+    dark_c = mix(dark_c, np.full(3, float(lum(dark_c)) * 0.9, np.float32), grey)
+    lit_c = mix(lit_c, np.full(3, float(lum(lit_c)) * 0.85, np.float32), grey)
+    if weather.rain or weather.snow:
+        dark_c, lit_c = dark_c * (0.8 - 0.15 * weather.intensity), lit_c * (0.85 - 0.15 * weather.intensity)
+    out[cloud_px, :3] = mix(dark_c, lit_c, q[cloud_px][..., None])
+    out[cloud_px, 3] = 1
+    return out
 
 
 def light_state(c: Canvas, s: Sky):
@@ -257,71 +294,64 @@ def light_state(c: Canvas, s: Sky):
     return out
 
 
-def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11, screen=320) -> np.ndarray:
-    fov = fov or 90 * width / 320
-    s = sky_state(when, lat, lon, weather)
-    scene = Lookout(width, height, when, seed, screen)
-    view = View(width, height, scene.horizon, fov)
+@dataclass
+class Light:
+    """Everything shade() needs that depends only on the moment, not the canvas."""
+    s: Sky
+    sky: np.ndarray
+    haze_col: np.ndarray
+    horizon: int
+    sun_dir: np.ndarray
+    sun_col: np.ndarray
+    sun_vis: float
+    sky_light: np.ndarray
 
-    c = Canvas(width, height)
-    c.t = SKY
-    draw_clouds(c, view, s, when, seed)
-    scene.build(c)
-    sky = paint_sky(view, s, when, seed)
-    haze_col = sky[scene.horizon - 4].copy()
 
-    el = s.sun.elevation
-    sun_dir = View.light_dir(s.sun)
-    sun_col = key(SUN, el)
-    sun_vis = float(np.clip((el + 1) / 6, 0, 1)) * (1 - 0.8 * s.cloudiness)
+def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
+    weather, el = s.weather, s.sun.elevation
     amb_strength = key(AMB, el) * (1 + 0.35 * s.cloudiness)
     sky_light = mix(key(ZENITH, el), key(HORIZ, el), 0.35)
     sky_light = sky_light / max(1e-3, float(sky_light.max())) * amb_strength
     sky_light = mix(sky_light, np.full(3, float(lum(sky_light)), np.float32), 0.6 * s.cloudiness)
     if weather.rain or weather.snow:
         sky_light = sky_light * (0.9 - 0.12 * weather.intensity)
+    sun_vis = float(np.clip((el + 1) / 6, 0, 1)) * (1 - 0.8 * s.cloudiness)
+    return Light(s, sky, sky[horizon - 4].copy(), horizon, View.light_dir(s.sun), key(SUN, el), sun_vis, sky_light)
 
+
+def shade(c: Canvas, L: Light):
+    """Light every non-sky pixel of a canvas. Returns (lit, emit, on, alt): `alt` is
+    what each light-emitting pixel looks like with its light toggled, for the live
+    wallpaper to flicker and switch lights."""
+    s, weather, el = L.s, L.s.weather, L.s.sun.elevation
     n = c.nrm
-    sky_px = c.tag == SKY
-    cloud_px = c.tag == CLOUD
-    solid = ~sky_px & ~cloud_px
+    solid = (c.tag != SKY) & (c.tag != CLOUD)
 
-    lam = np.clip(np.einsum("hwc,c->hw", n, sun_dir), 0, 1) * sun_vis * c.sun
-    shade = c.occ[..., None] * sky_light + steps(lam, 2)[..., None] * sun_col * 0.85
+    lam = np.clip(np.einsum("hwc,c->hw", n, L.sun_dir), 0, 1) * L.sun_vis * c.sun
+    shadecol = c.occ[..., None] * L.sky_light + steps(lam, 2)[..., None] * L.sun_col * 0.85
     if s.moon.elevation > 0 and el < -4:
         mlam = np.clip(np.einsum("hwc,c->hw", n, View.light_dir(s.moon)), 0, 1)
         moon = steps(mlam, 2) * 0.16 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
-        shade = shade + moon[..., None] * np.array([0.62, 0.7, 0.95], np.float32)
-    lit = c.alb * shade
+        shadecol = shadecol + moon[..., None] * np.array([0.62, 0.7, 0.95], np.float32)
+    lit = c.alb * shadecol
 
     if weather.snow_depth > 0.005 or weather.snow:  # snow on anything facing up
         up = (n[..., 1] < -0.45) & solid
-        lit[up] = mix(lit[up], np.array([0.95, 0.96, 1.0], np.float32) * shade[up], 0.85)
+        lit[up] = mix(lit[up], np.array([0.95, 0.96, 1.0], np.float32) * shadecol[up], 0.85)
 
-    if sun_vis > 0 and el < 25:  # rim light where an edge faces the sun over something farther away
-        side = 1 if sun_dir[0] > 0 else -1
+    if L.sun_vis > 0 and el < 25:  # rim light where an edge faces the sun over something farther away
+        side = 1 if L.sun_dir[0] > 0 else -1
         rim = (np.roll(c.depth, -side, axis=1) - c.depth > 0.08) & solid
-        lit[rim] = mix(lit[rim], sun_col * 1.05, 0.55 * sun_vis * max(0.0, 1 - abs(el - 5) / 25))
+        lit[rim] = mix(lit[rim], L.sun_col * 1.05, 0.55 * L.sun_vis * max(0.0, 1 - abs(el - 5) / 25))
 
-    if sun_vis > 0 and -1 < el < 14:  # glassy towers catch the low sun
+    if L.sun_vis > 0 and -1 < el < 14:  # glassy towers catch the low sun
         glint = (c.tag == GLASS) & (c.erand < 0.5)
-        lit[glint] = mix(lit[glint], sun_col, 0.8 * sun_vis)
-
-    if cloud_px.any():  # clouds: two tones, lit side toward the sun, blue undersides
-        cl_dir = np.array([sun_dir[0], sun_dir[1], 0.6], np.float32)
-        cl_lam = np.clip(np.einsum("hwc,c->hw", n, cl_dir / np.linalg.norm(cl_dir)), 0, 1)
-        q = steps(cl_lam * (0.35 + 0.65 * (1 - s.cloudiness)) * 1.25, 2)
-        dark_c, lit_c = key(CLOUD_DARK, el), key(CLOUD_LIT, el)
-        grey = 0.75 * s.cloudiness
-        dark_c = mix(dark_c, np.full(3, float(lum(dark_c)) * 0.9, np.float32), grey)
-        lit_c = mix(lit_c, np.full(3, float(lum(lit_c)) * 0.85, np.float32), grey)
-        if weather.rain or weather.snow:
-            dark_c, lit_c = dark_c * (0.8 - 0.15 * weather.intensity), lit_c * (0.85 - 0.15 * weather.intensity)
-        lit[cloud_px] = mix(dark_c, lit_c, q[cloud_px][..., None])
+        lit[glint] = mix(lit[glint], L.sun_col, 0.8 * L.sun_vis)
 
     # water mirrors the sky above the horizon; puddles only exist when it rains
-    mirror_rows = np.clip(2 * scene.horizon - np.arange(c.h) * 1.0 - scene.horizon * 0.15, 0, scene.horizon - 1).astype(int)
-    reflect = sky[mirror_rows]
+    hz = L.horizon
+    mirror_rows = np.clip(2 * hz - np.arange(c.h) * 1.0 - hz * 0.15, 0, hz - 1).astype(int)
+    reflect = L.sky[mirror_rows][:, : c.w]
     water = c.tag == WATER
     if weather.rain or weather.snow_depth > 0.02:
         water = water | c.puddle
@@ -341,25 +371,122 @@ def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fo
             lit = lit + c.alb * np.asarray(col, np.float32)[None, None] / 255 * f[..., None] * 0.9
 
     on = light_state(c, s)
-    emit = np.clip(c.ecol * on[..., None] * 1.15, 0, 1)
+    emit_full = np.clip(c.ecol * 1.15, 0, 1)
+    emit = emit_full * on[..., None]
+    lit_on = mix(lit, emit_full, np.clip(np.maximum(on, 0.85) * 1.3, 0, 1)[..., None])
+    lit_off = lit * 0.9
     lit = np.where((on > 0.02)[..., None], mix(lit, emit, np.clip(on * 1.3, 0, 1)[..., None]), lit)
+    alt = np.where((on > 0.5)[..., None], lit_off, lit_on)
 
     # haze toward the horizon colour, stronger in fog and rain
     haze_k = 0.7 + (0.2 if weather.fog else 0) + (0.12 * weather.intensity if (weather.rain or weather.snow) else 0)
     haze = np.clip((c.depth - 0.12) / 0.88, 0, 1) ** (0.7 if weather.fog else 2.4) * haze_k
-    haze = steps(haze, 8) * solid
-    lit = mix(lit, np.broadcast_to(haze_col, lit.shape), haze[..., None])
+    haze = (steps(haze, 8) * solid)[..., None]
+    lit = mix(lit, np.broadcast_to(L.haze_col, lit.shape), haze)
+    alt = mix(alt, np.broadcast_to(L.haze_col, alt.shape), haze)
+    return lit, emit, on, alt
+
+
+# live-wallpaper effect kinds, stored in the red channel of fx.png
+FX_WINDOW, FX_LAMP, FX_VENDING, FX_SIGN, FX_BEACON, FX_STAR, FX_WATER, FX_PUDDLE, FX_GROUND = range(1, 10)
+
+
+@dataclass
+class Layers:
+    base: np.ndarray  # (h, w, 4) sky and scene; alpha 1 where the scene covers the sky
+    clouds: np.ndarray  # (h, w + 2 * CLOUD_MARGIN, 4), wraps horizontally
+    leaves: np.ndarray  # (h, w, 4) framing-tree foliage, swayed live
+    fx: np.ndarray  # (h, w, 4) uint8: kind, random, light level, sky flag
+    alt: np.ndarray  # (h, w, 3) light-emitting pixels with their light toggled
+    params: dict
+
+
+def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11,
+                  screen=320) -> Layers:
+    fov = fov or 90 * width / 320
+    s = sky_state(when, lat, lon, weather)
+    scene = Lookout(width, height, when, seed, screen)
+    view = View(width, height, scene.horizon, fov)
+
+    c = Canvas(width, height)
+    c.t = SKY
+    leaves = Canvas(width, height)
+    scene.leaves = leaves
+    scene.build(c)
+    star_mask = np.zeros((height, width), bool)
+    sky = paint_sky(view, s, when, seed, star_mask)
+    L = light_for(s, sky, scene.horizon)
+
+    lit, emit, on, alt = shade(c, L)
+    sky_px = c.tag == SKY
     out = np.where(sky_px[..., None], sky, lit)
-
     out = light_rays(out, c, view, s)
-
     if s.darkness > 0.05:
         e8 = Image.fromarray((np.clip(emit, 0, 1) * 255).astype(np.uint8))
         near = np.asarray(e8.filter(ImageFilter.GaussianBlur(1)), np.float32) / 255
         far = np.asarray(e8.filter(ImageFilter.GaussianBlur(3)), np.float32) / 255
         bloom = steps(np.clip((near * 0.85 + far * 0.6) * s.darkness - 0.06, 0, 1), 6)
         out = 1 - (1 - out) * (1 - bloom)
+    base = np.dstack([np.clip(out, 0, 1), (~sky_px).astype(np.float32)])
 
+    llit, _, _, _ = shade(leaves, L)
+    leaf_px = leaves.tag != SKY
+    leaf_rgba = np.dstack([np.clip(llit, 0, 1) * leaf_px[..., None], leaf_px.astype(np.float32)])
+
+    cc = Canvas(width + 2 * CLOUD_MARGIN, height)
+    draw_clouds(cc, view, s, when, seed)
+    clouds = shade_clouds(cc, s)
+
+    kind = np.zeros((height, width), np.uint8)
+    k = c.ekind
+    kind[k == WINDOW] = FX_WINDOW
+    kind[k == LAMP] = FX_LAMP
+    kind[k == VENDING] = FX_VENDING
+    kind[k == SIGN] = FX_SIGN
+    kind[k == BEACON] = FX_BEACON
+    kind[star_mask & sky_px] = FX_STAR
+    kind[c.tag == WATER] = FX_WATER
+    if weather.rain:
+        kind[c.puddle] = FX_PUDDLE
+        kind[(c.tag == GROUND) & ~c.puddle] = FX_GROUND
+    fx = np.dstack([kind, (c.erand * 255).astype(np.uint8), (on * 255).astype(np.uint8),
+                    np.where(sky_px, 255, 0).astype(np.uint8)])  # alpha: sky shows here
+    fx[..., 1][kind == FX_STAR] = np.random.default_rng(seed).integers(0, 256, int((kind == FX_STAR).sum()), dtype=np.uint8)
+    params = {
+        "time": when.timestamp(),
+        "cloud_speed": cloud_speed(weather),
+        "cloud_margin": CLOUD_MARGIN,
+        "wind": float(weather.wind_speed),
+        "rain": float(weather.intensity if weather.rain else 0),
+        "snow": float(weather.intensity if weather.snow else 0),
+        "storm": bool(weather.storm),
+        "slant": 1 if (weather.wind_direction % 360) > 180 else -1,
+        "darkness": s.darkness,
+        "trunks": scene.trunks,
+        "precip_color": [0.7, 0.76, 0.88],
+    }
+    return Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), params)
+
+
+def composite(layers: Layers, cloud_shift: float = 0.0) -> np.ndarray:
+    """Flatten the layers the way the live wallpaper does at the moment of rendering."""
+    base, clouds = layers.base, layers.clouds
+    h, w = base.shape[:2]
+    m = layers.params["cloud_margin"]
+    xs = (np.arange(w) + m - int(round(cloud_shift))) % clouds.shape[1]
+    cl = clouds[:, xs]
+    out = base[..., :3].copy()
+    sky = base[..., 3] < 0.5
+    out[sky] = mix(out[sky], cl[sky][:, :3], cl[sky][:, 3:4])
+    lv = layers.leaves
+    out = mix(out, lv[..., :3], lv[..., 3:4])
+    return out
+
+
+def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11, screen=320) -> np.ndarray:
+    layers = render_layers(when, lat, lon, weather, width, height, fov, seed, screen)
+    out = composite(layers)
+    s = sky_state(when, lat, lon, weather)
     precip(out, s, when, seed)
     return np.clip(out, 0, 1)
 

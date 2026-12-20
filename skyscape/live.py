@@ -1,0 +1,58 @@
+"""Hand the layers to the live wallpaper (live/shell.qml), which animates them.
+
+Each update writes a folder of art-resolution PNGs and then swaps
+live/current.json to point at it; the QML side watches that file, loads the
+new folder in the background and switches over once every image is ready.
+"""
+
+import json
+import os
+import shutil
+import time
+
+import numpy as np
+from PIL import Image
+
+from .apply import STATE, Layout
+from .render import Layers
+
+LIVE = STATE / "live"
+MANIFEST = LIVE / "current.json"
+KEEP = 3
+
+
+def _png(arr: np.ndarray, path, mode: str) -> None:
+    if arr.dtype != np.uint8:
+        arr = (np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8)
+    Image.fromarray(arr, mode).save(path, optimize=False, compress_level=1)
+
+
+def write(layers: Layers, layout: Layout, scale: int) -> None:
+    LIVE.mkdir(parents=True, exist_ok=True)
+    folder = LIVE / (time.strftime("%Y%m%d%H%M%S") + f"{time.time() % 1:.3f}"[2:])
+    folder.mkdir()
+    _png(layers.base[..., :3], folder / "base.png", "RGB")  # Qt premultiplies alpha: keep colour safe
+    _png(layers.clouds, folder / "clouds.png", "RGBA")
+    _png(layers.leaves, folder / "leaves.png", "RGBA")
+    _png(layers.fx, folder / "fx.png", "RGBA")
+    _png(layers.alt, folder / "alt.png", "RGB")
+    h, w = layers.base.shape[:2]
+    manifest = {
+        "dir": str(folder),
+        "scale": scale,
+        "width": w,
+        "height": h,
+        "cloud_width": layers.clouds.shape[1],
+        "monitors": {name: [x // scale, mw // scale] for name, x, mw in layout.monitors},
+        **layers.params,
+        "rendered_at": time.time(),
+    }
+    tmp = MANIFEST.with_suffix(".tmp")
+    tmp.write_text(json.dumps(manifest))
+    os.replace(tmp, MANIFEST)
+    for old in sorted((p for p in LIVE.iterdir() if p.is_dir()), reverse=True)[KEEP:]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def clear() -> None:
+    MANIFEST.unlink(missing_ok=True)
