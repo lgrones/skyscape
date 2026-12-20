@@ -2,3 +2,5 @@ __pycache__/
 *.png
 !art/*.png
 refs/
+art/check.png
+art/master.export.png

@@ -6,6 +6,10 @@
   skyscape on | off | status                                  enable, or disable and restore the old wallpaper
   skyscape debug [next | prev | NAME | list | off]            pin a test scene on the screens (default: next);
                                                               the daemon pauses until `skyscape debug off`
+  skyscape art [original | master | init | edit | check]      which painting is on screen; init makes
+                                                              art/master.png, edit opens it in Aseprite
+                                                              (and shows it, live on every save),
+                                                              check marks lone pixels in art/check.png
 """
 
 import argparse
@@ -27,9 +31,13 @@ from . import live
 from .render import composite, precip, render_layers, sky_state, to_image
 
 # The painted panorama in art/ is the scene when present (SKYSCAPE_PROCEDURAL=1 forces the
-# procedural one); it is drawn at 4x, the procedural city at 8x.
+# procedural one, drawn at 8x). The painting's scale depends on `skyscape art`.
 USE_ART = artwork.available() and not os.environ.get("SKYSCAPE_PROCEDURAL")
-SCALE = artwork.SCALE if USE_ART else 8
+
+
+def scale() -> int:
+    return artwork.scale() if USE_ART else 8
+
 INTERVAL_MIN = 10
 
 # test scenes for `skyscape debug`: (name, month-day and time, weather preset)
@@ -76,30 +84,30 @@ def panorama(args, layout):
         args.at, args.weather = f"{datetime.now().year}-{at}", preset
     lat, lon, weather = conditions(args)
     when = parse_when(args.at)
-    width = layout.width // SCALE
-    height = layout.height // SCALE
+    width = layout.width // scale()
+    height = layout.height // scale()
     if USE_ART:
-        layers = artwork.render_layers(when, lat, lon, weather, width, height)
+        layers = artwork.render_layers(width, height)
         flat = composite(layers)
-        precip(flat, sky_state(when, lat, lon, weather), when, 11)
     else:
         layers = render_layers(when, lat, lon, weather, width, height)
         flat = composite(layers)
         precip(flat, sky_state(when, lat, lon, weather), when, 11)
-    return to_image(np.clip(flat, 0, 1), SCALE), layers
+    return to_image(np.clip(flat, 0, 1), scale()), layers
 
 
 def show(args, layout):
     """Render once: static wallpaper + theme through caelestia, layers for the live wallpaper."""
     image, layers = panorama(args, layout)
     wall.apply(image, layout)
-    live.write(layers, layout, SCALE)
+    live.write(layers, layout, scale())
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="skyscape", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status", "debug"])
-    ap.add_argument("scene", nargs="?", help="for debug: next, prev, a scene name, list or off")
+    ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status", "debug", "art"])
+    ap.add_argument("scene", nargs="?", help="for debug: next, prev, a scene name, list or off; "
+                                             "for art: original, master, init, edit or check")
     ap.add_argument("--at", help="local time, HH:MM or ISO date-time (default now)")
     ap.add_argument("--weather", choices=sorted(wx.PRESETS), help="ignore the real weather")
     ap.add_argument("--lat", type=float)
@@ -110,14 +118,14 @@ def main(argv=None):
         ap.error("--lat and --lon go together")
 
     if args.command == "preview":
-        layout = wall.Layout.detect(SCALE)
+        layout = wall.Layout.detect(scale())
         panorama(args, layout)[0].save(args.output)
         print(args.output)
     elif args.command == "apply":
-        show(args, wall.Layout.detect(SCALE))
+        show(args, wall.Layout.detect(scale()))
     elif args.command == "on":
         wall.set_enabled(True)
-        show(args, wall.Layout.detect(SCALE))
+        show(args, wall.Layout.detect(scale()))
         print("skyscape on; run `skyscape daemon` (started from Hyprland) to keep it updating")
     elif args.command == "off":
         wall.set_enabled(False)
@@ -130,6 +138,8 @@ def main(argv=None):
         daemon(args)
     elif args.command == "debug":
         debug(args)
+    elif args.command == "art":
+        art(args)
 
 
 def notify(text: str) -> None:
@@ -147,7 +157,7 @@ def debug(args):
         return
     if what == "off":
         wall.set_debug_scene(None)
-        show(args, wall.Layout.detect(SCALE))
+        show(args, wall.Layout.detect(scale()))
         notify("debug off: following the real sky again")
         print("debug off")
         return
@@ -159,10 +169,40 @@ def debug(args):
     else:
         raise SystemExit(f"unknown scene {what!r}; try `skyscape debug list`")
     wall.set_debug_scene(name)
-    show(args, wall.Layout.detect(SCALE))
+    show(args, wall.Layout.detect(scale()))
     n = names.index(name) + 1
     notify(f"debug {n}/{len(names)}: {name}")
     print(f"{n}/{len(names)} {name}")
+
+
+def art(args):
+    from . import artprep
+    what = args.scene or "status"
+    if what == "init":
+        print(artprep.init())
+    elif what == "check":
+        print(artprep.check())
+    elif what == "edit":
+        if not artwork.MASTER.exists():
+            artprep.init()
+        if not artwork.MASTER_ASE.exists():
+            artwork.make_aseprite()
+        artwork.set_source("master")
+        show(args, wall.Layout.detect(scale()))
+        subprocess.Popen(["aseprite", str(artwork.MASTER_ASE)], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"editing {artwork.MASTER_ASE}; every save shows on the screens. "
+              "`skyscape art original` shows GPT's painting again")
+    elif what in artwork.SCALES:
+        if what == "master" and not artwork.MASTER.exists():
+            raise SystemExit("no art/master.png yet; run `skyscape art init`")
+        artwork.set_source(what)
+        show(args, wall.Layout.detect(scale()))
+        print(f"showing the {what} painting")
+    elif what == "status":
+        print(artwork.source())
+    else:
+        raise SystemExit("skyscape art [original | master | init | edit | check]")
 
 
 QML = Path(__file__).resolve().parent.parent / "qml"
@@ -195,18 +235,29 @@ class LiveLayer:
 def daemon(args):
     with wall.single_instance():
         last = None
+        art_seen = artwork.stamp() if USE_ART else None
         layer = LiveLayer()
         while True:
             layer.tick(wall.enabled())
             now = datetime.now()
             slot = (now.date(), now.hour, now.minute // INTERVAL_MIN)
-            if wall.enabled() and not wall.debug_scene() and slot != last:
+            due = not wall.debug_scene() and slot != last
+            if USE_ART:
+                # a saved edit of the painting shows up within a couple of seconds
+                try:
+                    artwork.export_master()
+                except Exception as exc:
+                    print(f"skyscape: export: {exc}", file=sys.stderr, flush=True)
+                stamp = artwork.stamp()
+                due |= stamp != art_seen
+                art_seen = stamp
+            if wall.enabled() and due:
                 last = slot  # on failure, wait for the next slot instead of retrying every tick
                 try:
-                    show(args, wall.Layout.detect(SCALE))
+                    show(args, wall.Layout.detect(scale()))
                 except Exception as exc:
                     print(f"skyscape: {exc}", file=sys.stderr, flush=True)
-            time.sleep(5)
+            time.sleep(2)
 
 
 if __name__ == "__main__":
