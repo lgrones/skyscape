@@ -11,7 +11,7 @@ painting; fence posts are evened out.
 
 Organic parts (houses, roofs, windows, trees) are left for the hand pass.
 
-The sky is keyed: it is palette entry SKY (pure green) in the master, so the master
+The sky is keyed: it is palette entry 0 (pure green) in the master, so the master
 is its own sky mask. On screen each green pixel shows its row's clean band colour
 (art/sky.json); later the live sky replaces it. Paint green to make a pixel sky.
 
@@ -24,7 +24,9 @@ import json
 import numpy as np
 from PIL import Image
 
-from .artwork import ART, MASTER, ORIGINAL, SKY, SKY_KEY, SKY_RAMP
+from .artwork import ART, MASTER, MASTER_ASE, ORIGINAL, SKY, SKY_KEY, SKY_RAMP
+
+RAW_SKY = 96  # the key while building, in the painting's own colour order (see GROUPS)
 
 W, H = 960, 180
 LUMA = np.array([0.3, 0.59, 0.11])
@@ -183,7 +185,7 @@ def cables(p: Painting, m):
 
 def clear_hardware(m, x):
     """The painted crossarm and transformer (and their leftovers) become sky; pole() redraws them."""
-    m[:50, x - 15 : x + SHAFT_W + 18] = SKY
+    m[:50, x - 15 : x + SHAFT_W + 18] = RAW_SKY
 
 
 def pole(p: Painting, m, x, top, arm):
@@ -191,7 +193,7 @@ def pole(p: Painting, m, x, top, arm):
     px, _, parm = POLES[0]  # colours come from the left pole
     shaft = [p.mode(px + i, px + i + 1, 36, 48) for i in range(SHAFT_W)]
     outline = p.darkest(px, px + SHAFT_W, 36, 48)
-    m[:100, x - 1] = m[:100, x + SHAFT_W] = SKY  # the painted edges of the shaft, down to the hills
+    m[:100, x - 1] = m[:100, x + SHAFT_W] = RAW_SKY  # the painted edges of the shaft, down to the hills
     for i, c in enumerate(shaft):
         m[top + 1 : CURB + 1, x + i] = c
     m[top, x + 1 : x + SHAFT_W - 1] = shaft[1 : SHAFT_W - 1]  # rounded top
@@ -260,14 +262,14 @@ def build() -> Image.Image:
     m = base(p, idx)
     sky1920, ramp = sky_mask(p, idx)
     key = sky1920.reshape(H, 2, W, 2).sum((1, 3)) >= 3  # mixed edge pixels stay for the hand pass
-    m[key] = SKY
+    m[key] = RAW_SKY
     SKY_RAMP.write_text(json.dumps([[int(v) for v in p.pal[ramp[2 * r]]] for r in range(H)]) + "\n")
     fence(m)
     for x, top, arm in POLES:
         pole(p, m, x, top, arm)
     cables(p, m)
-    img = Image.fromarray(m, "P")
-    img.putpalette(p.palette + list(SKY_KEY))
+    img = Image.fromarray(order()[m], "P")
+    img.putpalette(grouped_palette())
     return img
 
 
@@ -289,3 +291,128 @@ def check() -> str:
     out[lone] = (255, 40, 40, 200)
     Image.fromarray(out, "RGBA").save(ART / "check.png")
     return f"{ART / 'check.png'}: {int(lone.sum())} lone pixels"
+
+
+# The palette in groups, by what each colour is used for in the painting (measured: where
+# it sits in the picture and how warm and bright it is). Entries are the painting's own
+# palette indices; inside a group they run dark to light. Palette entry 0 is the sky key,
+# which is also what Aseprite treats as transparent in any layer but the background.
+GROUPS = [
+    ("sky key: paint this to make a pixel sky", [RAW_SKY]),
+    ("darkest: cables, outlines, trees, fence", [65, 64, 60, 63, 56, 58, 68, 57, 54, 71]),
+    ("buildings: walls and roofs", [13, 18, 12, 95, 6, 11, 16, 7, 5, 74, 81, 8, 17, 73, 78, 4, 85, 10, 14,
+                                    80, 91, 86, 94, 24, 83, 49]),
+    ("ground and street objects: path, curb, vending machine", [19, 93, 38]),
+    ("hills and haze", [23, 45, 25, 89, 62, 87, 42, 90, 72, 33, 34, 75, 43]),
+    ("sunset light: glow, lit rims and edges", [35, 26, 27, 41, 40, 32, 29, 46, 28, 31, 30, 39]),
+    ("lights: lit windows, lamps, signs", [77, 69, 67, 76, 84, 88, 47, 79, 61, 44, 92]),
+    ("painted sky: only for edge pixels", [53, 51, 55, 50, 52, 0, 1, 3, 9, 2, 15, 37, 20, 48, 59, 66, 22, 36,
+                                           82, 21, 70]),
+]
+
+
+def _painting_rgb():
+    pal = Image.open(ORIGINAL).getpalette()[: 3 * 96] + list(SKY_KEY)
+    return np.asarray(pal, int).reshape(-1, 3)
+
+
+def _sorted_groups():
+    rgb = _painting_rgb()
+    return [(name, sorted(ids, key=lambda i: float(rgb[i] @ LUMA))) for name, ids in GROUPS]
+
+
+def order() -> np.ndarray:
+    """Painting index -> grouped index."""
+    flat = [i for _, ids in _sorted_groups() for i in ids]
+    assert sorted(flat) == list(range(97)), "every colour in exactly one group"
+    out = np.zeros(97, np.uint8)
+    out[flat] = np.arange(97)
+    return out
+
+
+def grouped_palette() -> list[int]:
+    rgb = _painting_rgb()
+    return [int(v) for _, ids in _sorted_groups() for i in ids for v in rgb[i]]
+
+
+def write_legend() -> None:
+    """art/palette.json (the groups, as hex) and art/palette.png (a labelled swatch sheet)."""
+    from PIL import ImageDraw
+
+    rgb = _painting_rgb()
+    groups, n = [], 0
+    for name, ids in _sorted_groups():
+        groups.append({"name": name, "first": n, "colors": ["%02x%02x%02x" % tuple(rgb[i]) for i in ids]})
+        n += len(ids)
+    (ART / "palette.json").write_text(json.dumps({"groups": groups}, indent=1) + "\n")
+    cell, label = 22, 300
+    sheet = Image.new("RGB", (label + 26 * cell, len(groups) * (cell + 8) + 8), (24, 24, 30))
+    d = ImageDraw.Draw(sheet)
+    for row, g in enumerate(groups):
+        y = 8 + row * (cell + 8)
+        d.text((8, y + 5), f"{g['first']:>2}  {g['name']}", fill=(220, 220, 230))
+        for k, hx in enumerate(g["colors"]):
+            x = label + k * cell
+            d.rectangle([x, y, x + cell - 2, y + cell - 2], fill="#" + hx)
+    sheet.save(ART / "palette.png")
+
+
+LUA_REMAP = """
+local spr = app.open(app.params.file)
+local map = {}
+for a, b in string.gmatch(app.params.map, "(%d+):(%d+)") do map[tonumber(a)] = tonumber(b) end
+local hex = {}
+for h in string.gmatch(app.params.palette, "%x%x%x%x%x%x") do hex[#hex + 1] = h end
+app.transaction(function()
+  for _, cel in ipairs(spr.cels) do
+    local img = cel.image:clone()
+    for it in img:pixels() do it(map[it()]) end
+    cel.image = img
+  end
+  local pal = Palette(#hex)
+  for i, h in ipairs(hex) do
+    pal:setColor(i - 1, Color{ r = tonumber(h:sub(1, 2), 16), g = tonumber(h:sub(3, 4), 16),
+                               b = tonumber(h:sub(5, 6), 16) })
+  end
+  spr:setPalette(pal)
+  spr.transparentColor = 0
+end)
+spr:saveAs(app.params.file)
+"""
+
+
+def reorder() -> str:
+    """Put the master (png and .aseprite, every layer) into the grouped palette order."""
+    import shutil
+    import subprocess
+
+    from .apply import STATE
+    from .artwork import export_master
+
+    if subprocess.run(["pgrep", "-x", "aseprite"], capture_output=True).returncode == 0:
+        raise SystemExit("close Aseprite first (save your work); it would write the old colour order back")
+    current = Image.open(MASTER)
+    have = np.asarray(current.getpalette()[: 3 * 97], int).reshape(-1, 3)
+    want = np.asarray(grouped_palette(), int).reshape(-1, 3)
+    if (have == want).all():
+        return "the master is already in grouped order"
+    # match by colour; the old sky key (green) and old entry 0 (Aseprite's transparent) go to 0
+    lookup = {tuple(c): i for i, c in enumerate(want)}
+    old_to_new = np.array([lookup[tuple(c)] for c in have], np.uint8)
+    old_to_new[0] = 0
+    hexes = "".join("%02x%02x%02x" % tuple(c) for c in want)
+    if MASTER_ASE.exists():
+        exe = shutil.which("aseprite")
+        script = STATE / "remap_palette.lua"
+        script.write_text(LUA_REMAP)
+        pairs = ",".join(f"{a}:{b}" for a, b in enumerate(old_to_new))
+        subprocess.run([exe, "-b", "--script-param", f"file={MASTER_ASE}", "--script-param", f"map={pairs}",
+                        "--script-param", f"palette={hexes}", "--script", str(script)],
+                       check=True, capture_output=True, timeout=120)
+        export_master()
+    else:
+        img = Image.fromarray(old_to_new[np.asarray(current)], "P")
+        img.putpalette([int(v) for v in want.ravel()])
+        img.save(MASTER)
+    write_legend()
+    return "master reordered into colour groups; see art/palette.png"

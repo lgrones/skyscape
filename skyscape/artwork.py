@@ -28,7 +28,7 @@ MASTER = ART / "master.png"
 MASTER_ASE = ART / "master.aseprite"
 SOURCE_FILE = STATE / "art"
 SCALES = {"original": 4, "master": 8}
-SKY = 96  # palette entry that marks sky in the master
+SKY = 0  # palette entry that marks sky in the master (first swatch; transparent in extra layers)
 SKY_KEY = (0, 255, 0)
 SKY_RAMP = ART / "sky.json"  # clean band colour per row, shown where the master is sky
 
@@ -109,7 +109,7 @@ def render_layers(width: int, height: int) -> Layers:
         raise SystemExit(f"{path().name} is {img.size[0]}x{img.size[1]}, the monitors want {width}x{height}")
     rgb = np.asarray(img.convert("RGB"), np.float32) / 255
     if source() == "master":
-        sky = np.asarray(img) == SKY if img.mode == "P" else np.all(rgb == np.array(SKY_KEY) / 255, -1)
+        sky = np.all(np.abs(rgb - np.array(SKY_KEY) / 255) < 1e-3, -1)  # by colour: any palette order
         ramp = np.asarray(json.loads(SKY_RAMP.read_text()), np.float32) / 255
         rgb = np.where(sky[..., None], ramp[:, None, :], rgb)
     h, w = height, width
