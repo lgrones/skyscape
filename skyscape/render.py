@@ -373,7 +373,7 @@ def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
     def tinted(col):
         return col / max(1e-3, float(lum(col))) * float(lum(sky_light))
     # by day the sun already splits warm from cool; this is for when the sky is the light
-    split = 0.45 * (1 - 0.8 * s.cloudiness) * min(1.0, s.darkness * 1.6)
+    split = 0.32 * (1 - 0.8 * s.cloudiness) * min(1.0, s.darkness * 1.6)
     sky_warm = mix(sky_light, tinted(s.horiz()), split) * (1 + 0.15 * split)
     sky_cool = mix(sky_light, tinted(s.zenith()), split) * (1 - 0.15 * split)
     a = math.radians(s.sun.azimuth - 180)
