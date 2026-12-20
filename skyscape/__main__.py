@@ -19,7 +19,7 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -73,6 +73,7 @@ SCENES = [
     ("moon-halo", "01-02T22:00", "thin"),  # thin cloud, bright moon
     ("laundry-day", "05-16T11:00", "clear"),  # a sunny Saturday: futons and washing out
     ("koinobori", "05-03T13:00", "breezy"),  # carp streamers flying for Children's Day
+    ("iss", "12-20T22:00", "clear"),  # jumps to the next real visible pass of the ISS
     ("tanabata", "07-05T15:00", "breezy"),  # bamboo with wish slips
     ("christmas", "12-24T21:00", "clear"),  # the tower and houses in Christmas lights
     ("pink-ribbon", "10-01T21:00", "clear"),  # the tower lit pink
@@ -103,6 +104,12 @@ def panorama(args, layout):
     if scene:
         _, at, preset = next(sc for sc in SCENES if sc[0] == scene)
         args.at, args.weather = f"{datetime.now().year}-{at}", preset
+        if scene == "iss":  # the next real visible pass, from half a minute before
+            from . import iss
+            lat, lon = (args.lat, args.lon) if args.lat is not None else wx.location()
+            ps = iss.find_passes(datetime.now().astimezone(), lat, lon, days=5)
+            if ps:
+                args.at = (ps[0] - timedelta(seconds=30)).isoformat()
     lat, lon, weather = conditions(args)
     when = parse_when(args.at)
     width = layout.width // scale()

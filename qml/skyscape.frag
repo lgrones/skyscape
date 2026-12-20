@@ -39,6 +39,8 @@ layout(std140, binding = 0) uniform buf {
     float meteors;     // shooting-star rate: 1, or 4 on a meteor shower's night
     vec4 koiA;         // carp-streamer pole tops 1 and 2 (x, y), -1 when unused
     vec2 koiB;         // and 3
+    vec4 issA;         // ISS pass: start and end (s after the render), first point x, y
+    vec4 issB;         // its middle and last points x, y
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -312,6 +314,22 @@ vec4 koinoboriAt(vec2 p) {
     return res;
 }
 
+// the ISS on a real pass: a steady white dot gliding along its path (a curve through
+// three points), easing in and out at the ends
+vec4 issAt(vec2 p) {
+    if (issA.y <= issA.x) return vec4(0.0);
+    float u = (elapsed - issA.x) / (issA.y - issA.x);
+    if (u < 0.0 || u > 1.0) return vec4(0.0);
+    vec2 p0 = issA.zw, p1 = issB.xy, p2 = issB.zw;
+    vec2 c = 2.0 * p1 - 0.5 * (p0 + p2);  // control point so the curve runs through p1
+    vec2 pos = (1.0 - u) * (1.0 - u) * p0 + 2.0 * (1.0 - u) * u * c + u * u * p2;
+    vec2 d = abs(floor(p) - floor(pos));
+    float ease = clamp(min(u, 1.0 - u) * 12.0, 0.0, 1.0);
+    if (d.x == 0.0 && d.y == 0.0) return vec4(vec3(1.0, 0.99, 0.95), ease);
+    if (d.x + d.y == 1.0) return vec4(vec3(0.9, 0.92, 1.0), 0.25 * ease);
+    return vec4(0.0);
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -353,6 +371,11 @@ void main() {
         vec4 fw = fireworksAt(p, flash);
         col += vec3(1.0, 0.9, 0.75) * 0.12 * flash;
         col = mix(col, fw.rgb, fw.a);
+    }
+
+    if (sky) {  // the space station on a real pass, behind the clouds
+        vec4 st = issAt(p);
+        col = mix(col, st.rgb, st.a);
     }
 
     if (sky) {  // a plane, high up: the clouds pass in front of it

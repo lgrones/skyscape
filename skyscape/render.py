@@ -285,6 +285,28 @@ def diamond_fuji(out, view, s, scene):
                 out[cy + dy, cx + dx] = core
 
 
+def iss_path(when, lat, lon, view) -> list[float]:
+    """The visible stretch of an ISS pass in the next 12 minutes, for the live layer:
+    [start s, end s (after this render), then three points x, y on its path], or []."""
+    try:
+        from . import iss
+        pts = iss.next_pass(when, lat, lon)
+    except Exception:
+        return []
+    if not pts or len(pts) < 2:
+        return []
+
+    class _At:
+        def __init__(self, e, a):
+            self.elevation, self.azimuth = e, a
+    xy = [view.place(_At(e, a)) for _, e, a in pts]
+    mid = len(pts) // 2
+    out = [pts[0][0], pts[-1][0]]
+    for k in (0, mid, len(pts) - 1):
+        out += [float(xy[k][0]), float(xy[k][1])]
+    return out
+
+
 PLANET_COLOURS = {"venus": (1.0, 0.98, 0.9), "jupiter": (1.0, 0.97, 0.9), "mars": (1.0, 0.62, 0.45),
                   "saturn": (0.98, 0.9, 0.7)}
 
@@ -788,6 +810,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "fireworks": fireworks(when, s.darkness),
         "meteors": 4.0 if meteor_shower(when) else 1.0,  # shooting stars: more on shower nights
         "koinobori": [v for xy in (scene.koinobori + [(-1.0, -1.0)] * 3)[:3] for v in xy],
+        "iss": iss_path(when, lat, lon, view),
     }
     # sky pixels carry no light to toggle, so `alt` holds the sky without glow there: the
     # live layer draws the clouds onto that and puts the glow back on top, or a cloud
