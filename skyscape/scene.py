@@ -497,20 +497,36 @@ class Lookout:
         if floors == 2:  # band between the floors
             c.rect(x, top + fh, x + bw, top + fh + 1, scale(wall, 0.86), normal=UP)
         balcony = floors == 2 and rng.random() < 0.55
-        ww, wh = max(2, round(1.6 * s)), max(2, round(1.5 * s))
+        # one family per house, as in the painting: each floor gets one or two big
+        # two-pane windows and maybe a small one, in a few loose slots; many small
+        # windows in a row would read as an apartment block and shrink the house
+        bigw, bigh = max(3, round(3.2 * s)), max(2, round(2.3 * s))
+        smw = max(2, round(1.3 * s))
+        slots = max(2, int((bw - 2) // (bigw + 4)))
+        slot_w = (bw - 2) / slots
+
+        def window(wx, wy, ww, wh, panes):
+            c.rect(wx - 1, wy - 1, wx + ww + 1, wy + wh + 1, scale(wall, 0.8))  # frame
+            # low rand: a family is home in the evening, so these light early and stay on
+            c.rect(wx, wy, wx + ww, wy + wh, scale(wall, 0.6), kind=WINDOW, rand=rng.uniform(0, 0.6), ecol=FLAT)
+            if panes == 2:
+                c.rect(wx + ww // 2, wy, wx + ww // 2 + 1, wy + wh, scale(wall, 0.8))
+
         for f in range(floors):
-            wy = int(top + f * fh + fh * 0.35)
-            n = max(1, int((bw - 3) / (ww + 3)))
-            for i in range(n):
-                wx = int(x + 2 + i * (bw - 4) / n + ((bw - 4) / n - ww) / 2)
-                if f == floors - 1 and i == n - 1 and n > 1:  # door
-                    c.rect(wx, base - wh - 1, wx + ww, base, scale(wall, 0.55))
-                    continue
-                c.rect(wx - 1, wy - 1, wx + ww + 1, wy + wh + 1, scale(wall, 0.8))  # frame
-                lit = FLAT
-                c.rect(wx, wy, wx + ww, wy + wh, scale(wall, 0.6), kind=WINDOW, rand=rng.random(), ecol=lit)
-                if ww >= 3:  # a frame bar down the middle: two panes, not a glowing blob
-                    c.rect(wx + ww // 2, wy, wx + ww // 2 + 1, wy + wh, scale(wall, 0.8))
+            wy = int(top + f * fh + fh * 0.3)
+            order = rng.permutation(slots)
+            n_big = 1 + int(rng.random() < 0.75 and slots >= 3)
+            for k, slot in enumerate(order[: n_big + int(rng.random() < 0.5)]):
+                cx_ = x + 1 + (slot + 0.5) * slot_w
+                if f == floors - 1 and k == len(order) - 1:
+                    break
+                if k < n_big:
+                    window(int(cx_ - bigw / 2), wy, bigw, bigh, 2)
+                else:
+                    window(int(cx_ - smw / 2), wy, smw, smw, 1)
+            if f == floors - 1:  # door in a free slot on the ground floor
+                dx = int(x + 1 + (order[-1] + 0.5) * slot_w - smw / 2)
+                c.rect(dx, base - round(2.2 * s), dx + smw, base, scale(wall, 0.55))
             if balcony and f == 0:  # upper-floor balcony: a rail with posts across the front
                 by = int(top + fh) - 1
                 bx0, bx1 = int(x + bw * 0.12), int(x + bw * 0.62)
@@ -518,7 +534,7 @@ class Lookout:
                 for px_ in range(bx0, bx1, 3):
                     c.rect(px_, by - max(1, round(0.8 * s)), px_ + 1, by + 1, scale(wall, 0.7))
         # low kawara roofs with wide eaves, as in the painting: the walls carry the house
-        rh = max(2, round(rng.uniform(1.9, 2.4) * s))
+        rh = max(2, round(rng.uniform(1.9, 2.4) * s), round(bw * 0.14))  # big houses, big roofs
         eave = max(1, round(0.5 * s))
         if rng.random() < 0.15:  # now and then a gable end facing us
             mid = x + bw / 2
