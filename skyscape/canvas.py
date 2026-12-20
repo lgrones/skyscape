@@ -144,6 +144,18 @@ class Canvas:
         normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
         self._apply(region, mask, color, FRONT, occ, 0, 0.0, (0, 0, 0), normals=normals)
 
+    def fill(self, mask, colors, normal=FRONT, occ=1.0):
+        """Paint a whole-canvas mask at once; colors is (H, W, 3) in 0..255 or one colour."""
+        if np.ndim(colors) == 3:
+            self.alb[mask] = np.asarray(colors, np.float32)[mask] / 255
+        else:
+            self.alb[mask] = rgb(colors)
+        self.nrm[mask] = norm(normal)
+        self.depth[mask] = self.z
+        self.occ[mask] = occ
+        self.tag[mask] = self.t
+        self.ekind[mask] = 0
+
     def curve(self, a, b, sag, color):
         """A hanging wire from a to b, one pixel thick and gap-free."""
         (x0, y0), (x1, y1) = a, b

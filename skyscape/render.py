@@ -30,7 +30,7 @@ HORIZ = [(20, 28, 58), (20, 28, 58), (34, 44, 88), (110, 90, 140), (214, 120, 11
 GLOW = [(0, 0, 0), (0, 0, 0), (24, 10, 24), (130, 56, 64), (236, 116, 64), (255, 146, 66), (255, 184, 110),
         (255, 230, 186), (255, 246, 226), (255, 250, 236)]
 SUN = [(255, 110, 70)] * 5 + [(255, 132, 72), (255, 164, 92), (255, 200, 138), (255, 238, 212), (255, 250, 236)]
-AMB = [0.2, 0.2, 0.24, 0.34, 0.42, 0.48, 0.52, 0.58, 0.62, 0.64]  # sky light strength
+AMB = [0.17, 0.17, 0.22, 0.34, 0.42, 0.48, 0.52, 0.58, 0.62, 0.64]  # sky light strength
 CLOUD_LIT = [(46, 52, 84), (46, 52, 84), (62, 66, 108), (150, 120, 168), (250, 160, 136), (255, 178, 124),
              (255, 206, 160), (255, 232, 204), (255, 255, 255), (255, 255, 255)]
 CLOUD_DARK = [(24, 30, 56), (24, 30, 56), (34, 42, 80), (76, 74, 128), (130, 96, 142), (150, 110, 150),
@@ -341,7 +341,7 @@ def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fo
             lit = lit + c.alb * np.asarray(col, np.float32)[None, None] / 255 * f[..., None] * 0.9
 
     on = light_state(c, s)
-    emit = c.ecol * on[..., None]
+    emit = np.clip(c.ecol * on[..., None] * 1.15, 0, 1)
     lit = np.where((on > 0.02)[..., None], mix(lit, emit, np.clip(on * 1.3, 0, 1)[..., None]), lit)
 
     # haze toward the horizon colour, stronger in fog and rain
@@ -357,7 +357,7 @@ def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fo
         e8 = Image.fromarray((np.clip(emit, 0, 1) * 255).astype(np.uint8))
         near = np.asarray(e8.filter(ImageFilter.GaussianBlur(1)), np.float32) / 255
         far = np.asarray(e8.filter(ImageFilter.GaussianBlur(3)), np.float32) / 255
-        bloom = steps(np.clip((near * 0.45 + far * 0.45) * s.darkness - 0.07, 0, 1), 6)
+        bloom = steps(np.clip((near * 0.85 + far * 0.6) * s.darkness - 0.06, 0, 1), 6)
         out = 1 - (1 - out) * (1 - bloom)
 
     precip(out, s, when, seed)
