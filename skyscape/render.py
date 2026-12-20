@@ -373,7 +373,7 @@ def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
     def tinted(col):
         return col / max(1e-3, float(lum(col))) * float(lum(sky_light))
     # by day the sun already splits warm from cool; this is for when the sky is the light
-    split = 0.32 * (1 - 0.8 * s.cloudiness) * min(1.0, s.darkness * 1.6)
+    split = 0.22 * (1 - 0.8 * s.cloudiness) * min(1.0, s.darkness * 1.6)
     sky_warm = mix(sky_light, tinted(s.horiz()), split) * (1 + 0.15 * split)
     sky_cool = mix(sky_light, tinted(s.zenith()), split) * (1 - 0.15 * split)
     a = math.radians(s.sun.azimuth - 180)
@@ -412,7 +412,9 @@ def shade(c: Canvas, L: Light):
     shadecol = sky_part[..., None] * skycol + sunlit[..., None] * L.sun_col * 0.85
     if s.moon.elevation > 0 and el < -4:
         mlam = np.clip(np.einsum("hwc,c->hw", n, View.light_dir(s.moon)), 0, 1)
-        moon = steps(mlam, 2) * 0.16 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
+        # like the sun: flat planes one tone each, only foliage dithers at a band edge
+        mband = np.where((c.tag == FOLIAGE) & (c.depth <= 0.6), steps(mlam, 2), np.round(mlam * 2) / 2)
+        moon = mband * 0.16 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
         shadecol = shadecol + moon[..., None] * np.array([0.62, 0.7, 0.95], np.float32)
     lit = c.alb * shadecol
 
@@ -527,11 +529,13 @@ def rim_edges(depth, tag, own, L):
     return lit, edge & ~lit
 
 
-def apply_rim(col, lit, shade):
-    """The lit edge one step lighter and warmer, the shaded edge darker and cooler."""
+def apply_rim(col, lit, shade, L):
+    """The lit edge one step lighter and warmer, the shaded edge darker and cooler; as
+    strong as the light there is, so it fades at night instead of outlining the roofs."""
+    k = float(np.clip(lum(L.sky_light) / 0.35, 0.2, 1))
     col = col.copy()
-    col[shade] = np.clip(col[shade] * 0.48 + np.array([0.03, 0.036, 0.072], np.float32), 0, 1)
-    col[lit] = np.clip(col[lit] * 1.04 + np.array([0.26, 0.22, 0.156], np.float32), 0, 1)
+    col[shade] = np.clip(col[shade] * 0.48 + np.array([0.03, 0.036, 0.072], np.float32) * k, 0, 1)
+    col[lit] = np.clip(col[lit] * 1.04 + np.array([0.26, 0.22, 0.156], np.float32) * k, 0, 1)
     return col
 
 
@@ -567,7 +571,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         bloom = steps(np.clip((near * 0.85 + far * 0.6) * s.darkness - 0.06, 0, 1), 6)
         out = 1 - (1 - out) * (1 - bloom)
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
-    out = apply_rim(out, rl, rs)
+    out = apply_rim(out, rl, rs, L)
     base = np.dstack([np.clip(out, 0, 1), (~sky_px).astype(np.float32)])
 
     tc, train_y, train_z = scene.train
@@ -580,7 +584,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     ld = np.where(leaf_px, leaves.depth, np.where(c.tag == SKY, 9.0, c.depth))
     lt = np.where(leaf_px, FOLIAGE, c.tag)
     rl, rs = rim_edges(ld, lt, leaf_px & (leaves.depth <= RIM_NEAR[1]), L)
-    llit = apply_rim(llit, rl, rs)
+    llit = apply_rim(llit, rl, rs, L)
     leaf_rgba = np.dstack([np.clip(llit, 0, 1) * leaf_px[..., None], leaf_px.astype(np.float32)])
 
     cc = Canvas(width + 2 * CLOUD_MARGIN, height)
