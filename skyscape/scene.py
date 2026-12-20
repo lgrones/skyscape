@@ -660,11 +660,82 @@ class Lookout:
             pal = EVERGREEN if (leaves is None or pick < evergreen) else [scale(v, 0.8) for v in leaves]
             # each crown draws from its own stream: how it's painted never shifts the layout
             crng = np.random.default_rng(int(rng.integers(1 << 31)))
-            self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, crng)
+            if leaves is None and pick >= evergreen:  # winter: the broadleaf trees stand bare
+                self.bare_tree(lc, x + width / 2, rail - crown, width, bottom, crng)
+            else:
+                self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, crng)
             # sometimes a second crown right beside it, so trees group; else a gap
             x += width * (rng.uniform(0.45, 0.75) if rng.random() < 0.3 else 1) + (
                 rng.uniform(12, 72) if rng.random() >= 0.3 else 0)
         lc.t = SOLID
+
+    def bare_tree(self, lc: Canvas, cx, top, width, bottom, rng):
+        """A broadleaf tree in winter, in the same smoothed-triangle outline as the leafy
+        crowns: a trunk forking into branches up and out, and the fine twigs around the
+        outer branches as an ordered dither the background shows through: half close to a
+        branch, a quarter a little further out, so the crown is a few ragged fans with gaps
+        between them, not a net. Branch tops face up, so they hold snow."""
+        bark, twig = (70, 60, 58), (112, 100, 96)
+        half = width / 2
+        height = bottom - top
+        span = height * 0.5
+
+        def outline(x):
+            u = min(1.0, abs(x - cx) / half)
+            return top + span * (u ** 1.3)
+
+        segs = []  # (x0, y0, x1, y1, width, depth)
+
+        def branch(x, y, ang, length, w, depth):
+            # a zelkova's vase: branches climb steeply and fan out; one that would poke out
+            # of the crown gets shorter, never bent along the outline (that reads as an umbrella)
+            for _ in range(8):
+                x2, y2 = x + math.cos(ang) * length, y - math.sin(ang) * length
+                if y2 >= outline(x2) + 1 and abs(x2 - cx) <= half:
+                    break
+                length *= 0.8
+            if length < 1.5:
+                return
+            segs.append((x, y, x2, y2, w, depth))
+            if depth < 3:
+                for side in (-1, 1):
+                    a2 = ang + side * rng.uniform(0.2, 0.45)
+                    branch(x2, y2, a2, length * rng.uniform(0.6, 0.78), max(1, w - 1), depth + 1)
+
+        fork = top + height * 0.55
+        for k in range(5):  # fanned across the broad crown, the outer ones longer
+            u = (k - 2) / 2  # -1 .. 1
+            ang = math.pi / 2 - u * rng.uniform(0.8, 1.0)
+            reach = math.hypot(half * abs(u) * 0.85, height * 0.4)
+            branch(cx, fork, ang, reach * rng.uniform(0.75, 0.9), 2, 0)
+
+        # twigs: distance to the nearest outer branch, then the ordered dither by distance
+        x0, x1, y0, y1 = int(cx - half) - 1, int(cx + half) + 2, int(top) - 1, int(fork) + 2
+        gy, gx = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
+        dist = np.full(gx.shape, 99.0, np.float32)
+        for sx0, sy0, sx1, sy1, _, depth in segs:
+            if depth < 1:
+                continue
+            vx, vy = sx1 - sx0, sy1 - sy0
+            t = np.clip(((gx - sx0) * vx + (gy - sy0) * vy) / max(1e-3, vx * vx + vy * vy), 0, 1)
+            dist = np.minimum(dist, np.hypot(gx - sx0 - t * vx, gy - sy0 - t * vy))
+        for (j, i), d in np.ndenumerate(dist):
+            x, y = x0 + i, y0 + j
+            if y < outline(x):
+                continue
+            if d <= 1.6:
+                on = (x + y) % 2 == 0
+            elif d <= 3.2:
+                on = x % 2 == 0 and y % 2 == 0
+            else:
+                continue
+            if on:
+                lc.px(x, y, twig)
+
+        lc.line([(round(cx), round(bottom)), (round(cx), round(fork))], bark, width=3)  # trunk
+        for sx0, sy0, sx1, sy1, w, depth in segs:
+            lc.line([(round(sx0), round(sy0)), (round(sx1), round(sy1))], bark, width=w,
+                    normal=UP if depth >= 1 else FRONT)
 
     def tree_crown(self, lc: Canvas, cx, top, width, bottom, pal, rng):
         """One crown, as in the painting: a smoothed triangle (rounded peak, flanks falling
