@@ -350,7 +350,7 @@ class Lookout:
                 bw = int(rng.uniform(6, 15) * s) + 2
                 d = self.district(x)
                 bh = int(rng.uniform(4.5, 6.2) * s) + 2
-                if r < self.rows - 2 and (r < rail_row or rng.random() < 0.7):
+                if r < self.rows - 1 and (r < rail_row or rng.random() < (0.85 if r == self.rows - 2 else 0.7)):
                     # the field, as in the concept painting: apartment blocks of very mixed
                     # heights, past the railway too; never over the ridge or Fuji
                     bw = int(rng.uniform(5, 12) * max(s, 0.45) * 1.6) + 3
@@ -490,6 +490,8 @@ class Lookout:
                 c.rect(wx - 1, wy - 1, wx + ww + 1, wy + wh + 1, scale(wall, 0.8))  # frame
                 lit = FLAT if rng.random() < 0.85 else COOL
                 c.rect(wx, wy, wx + ww, wy + wh, scale(wall, 0.6), kind=WINDOW, rand=rng.random(), ecol=lit)
+                if ww >= 3:  # a frame bar down the middle: two panes, not a glowing blob
+                    c.rect(wx + ww // 2, wy, wx + ww // 2 + 1, wy + wh, scale(wall, 0.8))
             if balcony and f == 0:  # upper-floor balcony: a rail with posts across the front
                 by = int(top + fh) - 1
                 bx0, bx1 = int(x + bw * 0.12), int(x + bw * 0.62)
@@ -497,8 +499,8 @@ class Lookout:
                 for px_ in range(bx0, bx1, 3):
                     c.rect(px_, by - max(1, round(0.8 * s)), px_ + 1, by + 1, scale(wall, 0.7))
         # low kawara roofs with wide eaves, as in the painting: the walls carry the house
-        rh = max(2, round(rng.uniform(1.3, 1.8) * s))
-        eave = max(1, round(1.0 * s))
+        rh = max(2, round(rng.uniform(1.9, 2.4) * s))
+        eave = max(1, round(0.5 * s))
         if rng.random() < 0.15:  # now and then a gable end facing us
             mid = x + bw / 2
             c.poly([(x - eave, top + 1), (mid, top - rh * 1.4), (mid, top + 1)], roof, normal=norm((-0.5, -0.7, 0.5)))
