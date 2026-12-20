@@ -802,9 +802,9 @@ class Lookout:
 
     def utility_pole(self, c: Canvas, ux):
         """A concrete pole, measured off the concept painting: 8 px thick and round (a lit
-        edge, the body, a shaded edge), two crossarms near the top, a transformer hanging
+        edge, the body, a shaded edge), one crossarm near the top, a transformer hanging
         beside it, step bolts and the yellow-black guard sleeve at the bottom. Returns the
-        wire anchor of each crossarm."""
+        wire anchors: (far, near)."""
         h = self.h
         bottom = int(round(self.path_y(ux))) + 1
         m = self.ppm(bottom)
@@ -823,16 +823,21 @@ class Lookout:
         for y in range(bottom - guard, bottom):
             col = (178, 158, 92) if ((y // 3) % 2) else (66, 62, 58)
             c.rect(ux - 1, y, ux + wpx + 1, y + 1, col)
+        # one crossarm. It runs across the line, so it points toward us: seen foreshortened
+        # and slanting, its near end higher (the pole top is above eye level). Each end
+        # holds one wire on an insulator, so the two wires hang about 5 px apart: the far
+        # one passes behind the pole, the near one in front.
+        ay = int(h * 0.075)
+        reach = int(round(0.6 * m))  # how far it sticks out past the pole on each side
+        far, near = (ux - reach, ay + 3), (ux + wpx - 1 + reach, ay - 2)
+        arm = (84, 82, 80)
+        c.line([far, near], arm, normal=UP)
+        c.line([(far[0], far[1] + 1), (near[0], near[1] + 1)], (68, 66, 66))
+        c.line([(far[0], far[1] + 2), (near[0], near[1] + 2)], (52, 50, 50))  # 3 px thick, as in the painting
         anchors = []
-        for i, ay in enumerate((int(h * 0.067), int(h * 0.1))):
-            half = int(round((0.85 - i * 0.12) * m))
-            c.rect(ux - half, ay, ux + wpx + half, ay + 1, (84, 82, 80), normal=UP)
-            c.rect(ux - half, ay + 1, ux + wpx + half, ay + 2, (52, 50, 50))
-            # each arm holds a single wire on one insulator: top arm at its left end,
-            # lower arm at its right end; the wire runs on through it to the next pole
-            ix = ux - half + 1 if i == 0 else ux + wpx + half - 2
-            c.rect(ix, ay - 2, ix + 1, ay, (200, 200, 196))  # the insulator lifts it clear of the arm
-            anchors.append((ix, ay - 3))
+        for ex, ey in (far, near):
+            c.rect(ex, ey - 2, ex + 1, ey, (200, 200, 196))  # the insulator lifts the wire clear of the arm
+            anchors.append((ex, ey - 3))
         tw, th = int(round(0.8 * m)), int(round(1.3 * m))  # 12 x 20 px, as in the painting
         ty, tx = int(h * 0.15), ux + wpx + 3
         c.rect(ux + wpx, ty + 2, tx, ty + 3, (60, 60, 60))  # bracket
@@ -846,16 +851,22 @@ class Lookout:
         return anchors
 
     def wires(self, c: Canvas, anchors):
-        """One wire per crossarm, held on its insulator and running on past the pole: from
-        the left edge through the same arm of every pole to the right edge. Calm, shallow
-        sag, dipping a little toward the next poles off screen."""
+        """Two wires, one on each end of the crossarm, each running on past the poles: from
+        the left edge through the same insulator of every pole to the right edge. The far
+        wire passes behind the poles. Calm, shallow sag, dipping a little toward the next
+        poles off screen."""
         c.t = WIRE
         wire = (36, 34, 40)
         anchors = sorted(anchors, key=lambda a: a[0][0])
-        for j in range(len(anchors[0])):
+        pole = (c.depth == 0.08) & (c.tag == SOLID)  # the poles, arms and transformers
+        keep = {k: getattr(c, k)[pole].copy() for k in ("alb", "nrm", "depth", "occ", "tag", "ekind", "erand", "ecol")}
+        for j in range(2):
             pts = [a[j] for a in anchors]
             c.curve((-2, pts[0][1] + 5), pts[0], 3, wire)
             for a, b in zip(pts, pts[1:]):
                 c.curve(a, b, 6 + (b[0] - a[0]) / 100, wire)
             c.curve(pts[-1], (self.w + 2, pts[-1][1] + 5), 3, wire)
+            if j == 0:  # the far wire goes behind the poles: put them back over it
+                for k, v in keep.items():
+                    getattr(c, k)[pole] = v
         c.t = SOLID
