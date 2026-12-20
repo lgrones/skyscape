@@ -342,6 +342,9 @@ class Light:
     sun_col: np.ndarray
     sun_vis: float
     sky_light: np.ndarray
+    sky_warm: np.ndarray  # sky light from the glowing horizon on the sun's side
+    sky_cool: np.ndarray  # and from the rest of the sky
+    glow_dir: np.ndarray  # toward that glow, in view space
 
 
 def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
@@ -363,7 +366,23 @@ def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
     haze_col = sky[max(0, horizon - 45)].copy()
     # summer heat: the distance fades into the warm white haze right at the horizon
     haze_col = mix(haze_col, sky[max(0, horizon - 4)], 0.6 * s.summer)
-    return Light(s, sky, haze_col, horizon, View.light_dir(s.sun), s.sun_col(), sun_vis, sky_light)
+    # the sky doesn't light everything alike: the horizon on the sun's side glows warm and
+    # bright, the rest of the sky is cooler and dimmer. Faces toward the glow take the warm
+    # light, faces away the cool one, so every ramp shifts in hue (codixel), above all at
+    # dusk when the sky is the only light. Same average brightness as one sky colour.
+    def tinted(col):
+        return col / max(1e-3, float(lum(col))) * float(lum(sky_light))
+    # by day the sun already splits warm from cool; this is for when the sky is the light
+    split = 0.45 * (1 - 0.8 * s.cloudiness) * min(1.0, s.darkness * 1.6)
+    sky_warm = mix(sky_light, tinted(s.horiz()), split) * (1 + 0.15 * split)
+    sky_cool = mix(sky_light, tinted(s.zenith()), split) * (1 - 0.15 * split)
+    a = math.radians(s.sun.azimuth - 180)
+    # mostly sideways: fronts facing us stay neutral (the lavender of the painting), the
+    # walls turned to the sun's side warm up, the ones turned away cool down
+    glow_dir = np.array([math.sin(a), -0.25, -0.3 * math.cos(a)], np.float32)
+    glow_dir /= np.linalg.norm(glow_dir)
+    return Light(s, sky, haze_col, horizon, View.light_dir(s.sun), s.sun_col(), sun_vis, sky_light,
+                 sky_warm, sky_cool, glow_dir)
 
 
 def shade(c: Canvas, L: Light):
@@ -388,7 +407,9 @@ def shade(c: Canvas, L: Light):
     # sunlit faces take the sun's warm colour, shade the sky's cool one: where the sun hits,
     # less of the blue sky light, or sunny roofs go pale blue and read as snow
     sky_part = c.occ * hemi * (1 - 0.5 * sunlit)
-    shadecol = sky_part[..., None] * L.sky_light + sunlit[..., None] * L.sun_col * 0.85
+    toward = np.round(np.clip(0.5 + 0.5 * np.einsum("hwc,c->hw", n, L.glow_dir), 0, 1) * 2) / 2  # three steps
+    skycol = mix(L.sky_cool, L.sky_warm, toward[..., None])
+    shadecol = sky_part[..., None] * skycol + sunlit[..., None] * L.sun_col * 0.85
     if s.moon.elevation > 0 and el < -4:
         mlam = np.clip(np.einsum("hwc,c->hw", n, View.light_dir(s.moon)), 0, 1)
         moon = steps(mlam, 2) * 0.16 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
