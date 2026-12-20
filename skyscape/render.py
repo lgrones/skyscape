@@ -31,7 +31,7 @@ GLOW = [(0, 0, 0), (0, 0, 0), (24, 10, 24), (130, 56, 64), (236, 116, 64), (255,
         (255, 230, 186), (255, 246, 226), (255, 250, 236)]
 SUN = [(255, 110, 70)] * 5 + [(255, 132, 72), (255, 164, 92), (255, 200, 138), (255, 238, 212), (255, 250, 236)]
 SUMMER_ZENITH = (22, 88, 214)
-SUMMER_HORIZ = (222, 230, 232)
+SUMMER_HORIZ = (240, 234, 214)  # hot, hazy, almost white
 SUMMER_SUN = (255, 234, 190)
 AMB = [0.17, 0.17, 0.24, 0.52, 0.74, 0.74, 0.66, 0.56, 0.48, 0.48]  # sky light strength
 CLOUD_LIT = [(46, 52, 84), (46, 52, 84), (62, 66, 108), (150, 120, 168), (250, 160, 136), (255, 178, 124),
@@ -359,6 +359,8 @@ def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
     # distance fades toward the sky a little above the horizon band: lavender at dusk, not
     # the orange of the band itself
     haze_col = sky[max(0, horizon - 45)].copy()
+    # summer heat: the distance fades into the warm white haze right at the horizon
+    haze_col = mix(haze_col, sky[max(0, horizon - 4)], 0.6 * s.summer)
     return Light(s, sky, haze_col, horizon, View.light_dir(s.sun), s.sun_col(), sun_vis, sky_light)
 
 
@@ -376,7 +378,9 @@ def shade(c: Canvas, L: Light):
     # or a wall whose one normal lands in the strip comes out as a checkerboard.
     band = np.round(lam * 2)
     sunlit = np.where((c.tag == FOLIAGE) & (c.depth <= 0.6), steps(lam, 2) * 2, band)
-    sunlit = np.choose(np.clip(sunlit, 0, 2).astype(np.int8), [0.0, 0.45, 0.8]).astype(np.float32)
+    # summer sun is harsher: both lit tones brighter, the shade stays where it is
+    su = s.summer
+    sunlit = np.choose(np.clip(sunlit, 0, 2).astype(np.int8), [0.0, 0.45 + 0.15 * su, 0.8 + 0.2 * su]).astype(np.float32)
     # sky light comes from above: what faces up gets more of it (lit tree tops at dusk)
     hemi = 1 + 0.3 * np.clip(-n[..., 1], 0, 1)
     # sunlit faces take the sun's warm colour, shade the sky's cool one: where the sun hits,
@@ -433,11 +437,11 @@ def shade(c: Canvas, L: Light):
     alt = np.where((on > 0.5)[..., None], lit_off, lit_on)
 
     # haze toward the horizon colour, stronger in fog and rain
-    haze_k = 0.7 + (0.2 if weather.fog else 0) + (0.12 * weather.intensity if (weather.rain or weather.snow) else 0)
+    haze_k = 0.7 + 0.15 * s.summer + (0.2 if weather.fog else 0) + (0.12 * weather.intensity if (weather.rain or weather.snow) else 0)
     haze = np.clip((c.depth - 0.12) / 0.88, 0, 1) ** (0.7 if weather.fog else 2.4) * haze_k
     # far silhouettes take one flat haze level each; the checker between levels is for
     # near surfaces only, where it reads as texture rather than noise
-    haze = np.where(c.depth > 0.6, np.round(haze * 5) / 5, steps(haze, 5))
+    haze = np.where((c.tag == FOLIAGE) & (c.depth <= 0.6), steps(haze, 5), np.round(haze * 5) / 5)
     haze = (haze * solid)[..., None]
     hc = L.haze_col if L.haze_col.shape[0] == c.w else L.haze_col.mean(0)  # sprites take the average
     lit = mix(lit, np.broadcast_to(hc, lit.shape), haze)

@@ -624,11 +624,14 @@ class Lookout:
             width = rng.uniform(40, 76)  # broad, low crowns: about twice as wide as tall
             crown = rng.uniform(13, 24)  # how far the crown stands over the railing
             evergreen = 0.25 if self.month in (5, 6, 7, 8, 9) else 0.6  # summer: mostly leafy
-            pal = EVERGREEN if (leaves is None or rng.random() < evergreen) else [scale(v, 0.8) for v in leaves]
-            self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, rng)
+            pick = rng.random()  # always drawn, so the season never moves the trees
+            pal = EVERGREEN if (leaves is None or pick < evergreen) else [scale(v, 0.8) for v in leaves]
+            # each crown draws from its own stream: how it's painted never shifts the layout
+            crng = np.random.default_rng(int(rng.integers(1 << 31)))
+            self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, crng)
             # sometimes a second crown right beside it, so trees group; else a gap
             x += width * (rng.uniform(0.45, 0.75) if rng.random() < 0.3 else 1) + (
-                rng.uniform(15, 110) if rng.random() >= 0.3 else 0)
+                rng.uniform(12, 72) if rng.random() >= 0.3 else 0)
         lc.t = SOLID
 
     def tree_crown(self, lc: Canvas, cx, top, width, bottom, pal, rng):
