@@ -120,6 +120,7 @@ class Lookout:
         self.fuji_summit = (-1.0, -1.0)  # where the sun sets into the summit on Diamond Fuji days
         self.balconies = []  # (x0, x1, rail y) on the front houses, for laundry
         self.laundry = 0.0  # share of balconies airing laundry or futons (set from the weather)
+        self.konbini = None  # (x0, x1) of the convenience store in the front row
         self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
 
     def rng(self, salt: int):
@@ -441,7 +442,16 @@ class Lookout:
                     need = hb - (self.row_base(r - 1) if r else self.horizon) + 2
                     if r == self.rows - 1:  # upper floor well over the railing, as in the painting
                         need += int(rng.integers(3, 8))
-                    self.house(c, x, hb, bw, max(bh, need) + int(rng.integers(0, round(2 * s) + 1)), s, rng)
+                    hh = max(bh, need) + int(rng.integers(0, round(2 * s) + 1))
+                    if r == self.rows - 1 and self.konbini is None and x <= self.w * 0.6 < x + bw:
+                        # the neighbourhood konbini takes this house's place; the house still
+                        # draws its random values (on a scratch canvas) so the layout stays
+                        ne, nb = len(self.eaves), len(self.balconies)
+                        self.house(Canvas(self.w, self.h), x, hb, bw, hh, s, rng)
+                        del self.eaves[ne:], self.balconies[nb:]
+                        self.konbini_shop(c, x, hb, bw, s)
+                    else:
+                        self.house(c, x, hb, bw, hh, s, rng)
                 else:
                     self.building(c, x, base, bw, bh, s, rng, warm=d < 0.3)
                 x += bw - (1 if rng.random() < 0.3 else 0)  # edge to edge, now and then overlapping
@@ -548,6 +558,31 @@ class Lookout:
                 for wx in range(x + 1, x + bw - 1, 2):
                     if rng.random() < 0.6:
                         c.px(wx, wy, scale(wall, 0.72), kind=WINDOW, rand=rng.random(), ecol=WARM if rng.random() < 0.8 else COOL)
+
+    def konbini_shop(self, c: Canvas, x, base, bw, s):
+        """A convenience store in the front row, lit day and night: low and flat-roofed, a
+        three-stripe sign band, a big glass front with shelves, a door, AC units on the roof,
+        and a pool of light on the path. Generic, no real chain's colours or name."""
+        x, bw = int(x), int(bw)
+        top = int(base - round(8.5 * s))  # tall enough that its sign shows over the railing
+        wall = (222, 224, 226)
+        c.rect(x, top, x + bw, base, wall)
+        c.rect(x, top - 1, x + bw, top, scale(wall, 1.05), normal=UP)  # parapet
+        for ax in (x + 3, x + bw - 8):  # AC units
+            c.rect(ax, top - 3, ax + 5, top - 1, (176, 180, 184))
+            c.rect(ax + 1, top - 2, ax + 3, top - 1, (120, 124, 130))
+        for k, col in enumerate([(52, 160, 104), (52, 160, 104), (240, 242, 238), (56, 104, 196), (56, 104, 196)]):
+            c.rect(x, top + 1 + k, x + bw, top + 2 + k, scale(col, 0.85), kind=VENDING, ecol=col)  # sign band
+        c.rect(x, top + 6, x + bw, top + 8, wall)  # fascia under the sign
+        gy0, gy1 = top + 8, int(base) - 1
+        door = x + bw - 7
+        c.rect(x + 1, gy0, door - 1, gy1, (170, 180, 190), kind=VENDING, ecol=(236, 244, 255))  # glass
+        for y in range(gy0 + 2, gy1, 3):  # shelves seen through it
+            c.rect(x + 2, y, door - 2, y + 1, (140, 146, 156), kind=VENDING, ecol=(196, 206, 220))
+        c.rect(door, gy0, door + 5, int(base), (120, 130, 140), kind=VENDING, ecol=(214, 226, 240))  # the door
+        c.rect(door + 2, gy0, door + 3, int(base), (90, 96, 104))
+        c.lights.append((x + bw / 2, base - 2, (236, 244, 255), self.h * 0.14, (x, top - 3, x + bw, int(base))))
+        self.konbini = (x, x + bw)
 
     def house(self, c: Canvas, x, base, bw, bh, s, rng):
         """A near two-storey house: hip roof with an eave, window pairs, a door."""
@@ -749,7 +784,9 @@ class Lookout:
             pal = EVERGREEN if (leaves is None or pick < evergreen) else [scale(v, 0.8) for v in leaves]
             # each crown draws from its own stream: how it's painted never shifts the layout
             crng = np.random.default_rng(int(rng.integers(1 << 31)))
-            if leaves is None and pick >= evergreen:  # winter: the broadleaf trees stand bare
+            if self.konbini and x < self.konbini[1] and x + width > self.konbini[0]:
+                pass  # no tree in front of the konbini: it stays in view
+            elif leaves is None and pick >= evergreen:  # winter: the broadleaf trees stand bare
                 self.bare_tree(lc, x + width / 2, rail - crown, width, bottom, crng)
             else:
                 self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, crng)
