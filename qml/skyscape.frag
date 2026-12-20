@@ -31,6 +31,8 @@ layout(std140, binding = 0) uniform buf {
     float month;       // 1..12
     float cloudiness;  // 0 clear .. 1 overcast
     float pathY;       // top of the path, where falling things land
+    vec2 chimney;      // top of the bathhouse chimney, -1 when there is none
+    float hour;        // local hour when the layers were rendered
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -188,6 +190,28 @@ vec4 firefliesAt(vec2 p) {
     return vec4(0.82, 1.0, 0.45, best);
 }
 
+// smoke from the bathhouse chimney while it's open (15:00 to midnight): puffs rise,
+// swell, thin out and drift with the wind; flat inside, a checker at the edge and as
+// they thin (codixel's smoke), light by day, dim at night
+vec4 smokeAt(vec2 p) {
+    if (chimney.x < 0.0 || hour < 15.0 || rain > 0.5) return vec4(0.0);
+    float drift = slant * (0.3 + wind / 15.0);
+    float dens = 0.0;
+    for (int i = 0; i < 16; i++) {
+        float a = mod(time - float(i) * 0.55, 8.8);  // this puff's age, seconds
+        vec2 c = chimney + vec2(drift * a + 0.7 * sin(a * 0.8 + float(i)), -2.6 * a);
+        float r = 1.1 + 0.4 * a;
+        float d = length(floor(p) + 0.5 - c);
+        if (d > r) continue;
+        float thin = 1.0 - a / 8.8;
+        float chk = mod(p.x + p.y, 2.0);
+        float inside = (d < r * 0.6 && thin > 0.45) ? 1.0 : chk;
+        dens = max(dens, inside * (thin > 0.15 ? 1.0 : 0.0) * (0.35 + 0.4 * thin));
+    }
+    vec3 sc = mix(vec3(0.86, 0.86, 0.88), vec3(0.32, 0.33, 0.4), darkness);
+    return vec4(sc, dens);
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -216,6 +240,11 @@ void main() {
         float cx = mod(p.x + cloudMargin - cloudSpeed * elapsed / 3600.0, cloudWidth);
         vec4 c = texel(clouds, vec2(cloudWidth, panoSize.y), vec2(cx, p.y));
         col = mix(col, c.rgb, c.a);
+    }
+
+    if (behindTrain) {  // smoke, over the sky and the city behind the train line
+        vec4 sm = smokeAt(p);
+        col = mix(col, sm.rgb, sm.a);
     }
 
     if (behindTrain) {  // birds: in front of the sky and the far city, behind trees and train

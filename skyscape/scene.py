@@ -90,6 +90,7 @@ class Lookout:
         self.leaves = None  # optional separate Canvas for the tree row, swayed live
         self.trunks = []  # kept for the live shader: x of trees that sway from a root
         self.train = None  # (canvas, y, depth) once the railway is built
+        self.chimney = (-1.0, -1.0)  # top of the bathhouse chimney, where the live smoke starts
         self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
 
     def rng(self, salt: int):
@@ -419,6 +420,8 @@ class Lookout:
                 # the colour comes from its own stream: the seasonal list's length must not move the city
                 c.blob(tx, base - rr * 0.6, rr * 1.2, rr, leaves[crng.integers(len(leaves))], rng, ragged=0.5)
             c.t = SOLID
+            if r == 4:  # the sento's chimney stands among this row's roofs
+                self.sento_chimney(c, round(self.w * 0.64), base, s)
             if r == rail_row:
                 self.railway(c, base, s)
 
@@ -608,6 +611,20 @@ class Lookout:
                     c.px(wx, wy, scale(col, 0.7), kind=WINDOW, rand=rng.random(), ecol=WARM if rng.random() < 0.7 else COOL)
         if bh > 26:
             c.px(x + bw // 2, top - 2, (180, 40, 40), kind=BEACON, rand=rng.random(), ecol=(255, 70, 60))
+
+    def sento_chimney(self, c: Canvas, x, base, s):
+        """A public bath's chimney: tall and slim over the roofs (about 27 m here), brick
+        with a dark band near the top and a cap; its base hides behind the nearer rows.
+        The live wallpaper puffs smoke from its top in the bath's opening hours."""
+        h = round(27 * s)
+        top = base - h
+        brick = (156, 112, 98)
+        c.z, c.t = lerp(0.85, 0.3, (4 / (self.rows - 1)) ** 0.8) - 0.01, SOLID
+        c.rect(x, top, x + 3, base, brick, normal=norm((-0.3, -0.2, 0.93)))
+        c.rect(x + 2, top, x + 3, base, brick, normal=side_normal(True))
+        c.rect(x, top + 3, x + 3, top + 5, scale(brick, 0.6))  # the dark band
+        c.rect(x - 1, top - 1, x + 4, top, scale(brick, 0.8), normal=UP)  # cap
+        self.chimney = (x + 1.5, top - 1.0)
 
     def railway(self, c: Canvas, base, s):
         """Elevated line across the whole city. The train itself is a sprite: drawn on

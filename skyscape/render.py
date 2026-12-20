@@ -637,6 +637,8 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "month": when.month,  # petals in spring, falling leaves in autumn, fireflies in summer
         "cloudiness": s.cloudiness,
         "path_y": float(scene.path_y(0)),
+        "chimney": [float(v) for v in scene.chimney],
+        "hour": when.hour + when.minute / 60,  # the bathhouse smokes from afternoon to midnight
     }
     return Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), train, params)
 
