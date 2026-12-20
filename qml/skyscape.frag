@@ -36,6 +36,7 @@ layout(std140, binding = 0) uniform buf {
     float temperature; // deg C
     float horizonY;    // the horizon's row
     float fireworks;   // 1 on a festival evening or at New Year's midnight
+    float meteors;     // shooting-star rate: 1, or 4 on a meteor shower's night
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -250,6 +251,31 @@ vec4 fireworksAt(vec2 p, out float flash) {
     return res;
 }
 
+// shooting stars on a clear night: now and then (several a minute on shower nights) a
+// white head streaks down across the upper sky in about half a second, its tail fading
+// and dithered toward the end
+vec4 meteorAt(vec2 p) {
+    if (darkness < 0.85 || cloudiness > 0.5) return vec4(0.0);
+    float period = 40.0 / meteors;
+    float k = floor(time / period);
+    float t = time - k * period;
+    if (hash(vec2(k, 1.9)) > 0.32 * min(meteors, 2.0)) return vec4(0.0);
+    float dur = 0.4 + 0.3 * hash(vec2(k, 3.7));
+    if (t > dur) return vec4(0.0);
+    float dir = hash(vec2(k, 5.3)) < 0.5 ? -1.0 : 1.0;
+    vec2 v = normalize(vec2(dir, 0.35 + 0.4 * hash(vec2(k, 6.1))));
+    vec2 start = vec2(80.0 + hash(vec2(k, 7.7)) * (panoSize.x - 160.0), 6.0 + 34.0 * hash(vec2(k, 8.3)));
+    vec2 head = start + v * 170.0 * t;
+    float len = 12.0 + 8.0 * hash(vec2(k, 9.1));
+    vec2 rel = floor(p) + 0.5 - head;
+    float along = -dot(rel, v);  // how far behind the head
+    float across = abs(rel.x * v.y - rel.y * v.x);
+    if (across > 0.6 || along < -0.5 || along > len) return vec4(0.0);
+    float fade = 1.0 - along / len;
+    float keep = along < len * 0.5 ? 1.0 : step(0.5, mod(floor(p.x) + floor(p.y), 2.0));
+    return vec4(vec3(1.0, 0.98, 0.92), keep * (along < 0.6 ? 1.0 : 0.25 + 0.6 * fade));
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -279,6 +305,11 @@ void main() {
         vec3 bg = texel(base, panoSize, p + vec2(0.0, 2.0)).rgb;
         float tw = 0.55 + 0.45 * sin(time * (1.3 + rnd * 2.5) + rnd * 60.0);
         col = mix(bg, col, clamp(tw, 0.0, 1.0));
+    }
+
+    if (sky) {  // shooting stars
+        vec4 me = meteorAt(p);
+        col = mix(col, me.rgb, me.a);
     }
 
     if (sky) {  // fireworks over the city

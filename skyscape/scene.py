@@ -55,6 +55,13 @@ def fireworks(when, darkness: float = 1.0) -> bool:
     return (when.month == 12 and when.day == 31 and t >= 23.75) or (when.month == 1 and when.day == 1 and t < 0.5)
 
 
+def meteor_shower(when) -> bool:
+    """The big yearly showers, a night either side of their peak: Quadrantids (3-4 Jan),
+    Perseids (12-13 Aug), Geminids (13-14 Dec)."""
+    md = (when.month, when.day)
+    return md in {(1, 3), (1, 4), (8, 11), (8, 12), (8, 13), (12, 13), (12, 14)}
+
+
 def obon(when) -> bool:
     """Obon, 13-16 August: paper lanterns strung out in the evening."""
     return when.month == 8 and 13 <= when.day <= 16 and when.hour >= 17

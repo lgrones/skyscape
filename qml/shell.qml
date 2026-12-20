@@ -139,6 +139,7 @@ ShellRoot {
                     property real temperature: root.manifest?.temperature ?? 10
                     property real horizonY: root.manifest?.horizon ?? 108
                     property real fireworks: root.manifest?.fireworks ? 1 : 0
+                    property real meteors: root.manifest?.meteors ?? 1
                     property vector4d trunks: {
                         const t = (root.manifest?.trunks ?? []).concat([-1000, -1000, -1000, -1000]);
                         return Qt.vector4d(t[0], t[1], t[2], t[3]);

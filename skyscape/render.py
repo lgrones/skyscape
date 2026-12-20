@@ -16,7 +16,7 @@ from PIL import Image, ImageFilter
 
 from . import astro
 from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, WIRE, Canvas
-from .scene import fireworks, Lookout
+from .scene import Lookout, fireworks, meteor_shower
 from .weather import Weather
 
 # 2x2 thresholds: below .3 stays, .3-.7 is a checkerboard, above .7 steps up
@@ -672,6 +672,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "temperature": float(weather.temperature),  # heat shimmer from 28 degrees
         "horizon": float(scene.horizon),
         "fireworks": fireworks(when, s.darkness),
+        "meteors": 4.0 if meteor_shower(when) else 1.0,  # shooting stars: more on shower nights
     }
     # sky pixels carry no light to toggle, so `alt` holds the sky without glow there: the
     # live layer draws the clouds onto that and puts the glow back on top, or a cloud

@@ -67,6 +67,7 @@ SCENES = [
     ("hanabi", "07-25T21:50", "clear"),  # a summer weekend evening, once dark: fireworks
     ("obon", "08-14T19:45", "clear"),  # lanterns between the poles
     ("new-year", "12-31T23:59", "clear"),  # fireworks at midnight
+    ("geminids", "12-14T02:00", "clear"),  # a meteor shower's night: many shooting stars
 ]
 
 
