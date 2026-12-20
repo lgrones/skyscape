@@ -283,6 +283,18 @@ void main() {
     vec4 ff = firefliesAt(p);  // fireflies
     col = mix(col, ff.rgb, ff.a);
 
+    // cloud shadows drift over the city on a sunny day with scattered clouds: read from
+    // the cloud strip itself (so they move and are shaped like the clouds), a flat shade
+    // with a checker only along its edge
+    if (!sky && darkness < 0.4 && cloudiness < 0.85) {  // no clouds, no shadow: the strip decides
+        float cx = mod(p.x * 0.8 + 37.0 + cloudMargin - cloudSpeed * elapsed / 3600.0, cloudWidth);
+        float cy = clamp(25.0 + (p.y - 100.0) * 0.4, 0.0, panoSize.y - 1.0);
+        float a = texel(clouds, vec2(cloudWidth, panoSize.y), vec2(cx, cy)).a;
+        float chk = mod(p.x + p.y, 2.0);
+        float shade = a > 0.6 ? 1.0 : (a > 0.4 ? chk : 0.0);
+        col *= 1.0 - 0.28 * shade * (1.0 - darkness / 0.4);
+    }
+
     // rain puddles ripple, drops splash on the path
     if (rain > 0.0) {
         if (kind == 8) {
