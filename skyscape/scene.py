@@ -25,7 +25,14 @@ HOUSE_ROOFS = [(84, 88, 104), (72, 78, 96), (96, 92, 100), (78, 84, 92), (110, 8
 HOUSE_WALLS = [(236, 226, 210), (220, 206, 190), (206, 200, 204), (226, 214, 196), (196, 184, 172), (214, 210, 200),
                (230, 220, 222), (184, 176, 170)]
 ROOFS = [(112, 122, 136), (96, 104, 122), (146, 100, 88), (90, 122, 118), (152, 152, 156), (128, 116, 110)]
-APARTMENT_WALLS = [(196, 194, 200), (186, 184, 194), (204, 198, 188), (176, 178, 186), (194, 188, 180)]
+APARTMENT_WALLS = {  # light enough to go lavender at dusk; each kind its own family
+    "danchi": [(226, 224, 218), (214, 212, 204), (222, 216, 200)],  # white, cream
+    "mansion": [(206, 188, 162), (176, 146, 124), (192, 150, 128), (198, 192, 180)],  # tile
+    "corridor": [(196, 196, 200), (184, 188, 196), (190, 198, 188)],  # grey, pale green
+    "shop": [(204, 196, 184), (180, 176, 172), (210, 200, 196)],
+}
+SHOP_AWNINGS = [(176, 62, 52), (52, 96, 150), (60, 128, 92), (200, 160, 60)]
+SIGNS = [(236, 80, 70), (80, 150, 236), (240, 200, 90), (120, 220, 170), (236, 120, 180)]
 TOWERS = [(232, 234, 238), (204, 214, 226), (182, 198, 216), (236, 226, 212), (214, 214, 220), (198, 204, 200)]
 WARM = (255, 212, 140)
 FLAT = (255, 172, 96)  # an apartment's lit window: orange, as in the painting
@@ -366,10 +373,15 @@ class Lookout:
                 self.railway(c, base, s)
 
     def apartment(self, c: Canvas, x, base, bw, floors, s, rng, cap):
-        """An apartment block: light concrete (lavender at dusk, like the painting), flat
-        roof, a darker side, floors of windows that light up in small groups (one flat at
-        a time), and now and then a water tank or a stair house on the roof."""
-        wall = scale(APARTMENT_WALLS[rng.integers(len(APARTMENT_WALLS))], rng.uniform(0.84, 1.08))
+        """An apartment block, one of four Tokyo kinds so the field isn't all concrete:
+        a danchi slab (balcony band on every floor), a tiled mansion (a stairwell strip),
+        a corridor block (open walkways, a row of doors) or a shop building (a lit sign and
+        an awning at street level). Windows light up two at a time, one flat each."""
+        kind = rng.choice(["danchi", "mansion", "corridor", "shop"], p=[0.3, 0.35, 0.2, 0.15])
+        if kind == "shop":
+            floors = min(floors, 4)
+        wall = APARTMENT_WALLS[kind][rng.integers(len(APARTMENT_WALLS[kind]))]
+        wall = scale(wall, rng.uniform(0.9, 1.06))  # neighbours differ a little
         fh = max(2, round(2.2 * s))
         top = max(cap, base - floors * fh - 1)
         right = x + bw / 2 < self.w / 2
@@ -379,21 +391,55 @@ class Lookout:
         c.rect(sx, top, sx + sw, base, scale(wall, 0.95), normal=side_normal(right))
         c.rect(x, top, x + bw, top + 1, scale(wall, 1.06), normal=UP)  # parapet
         lo, hi = (x + 1, sx - 1) if right else (sx + sw + 1, x + bw - 1)
-        unit = 3
-        for wy in range(top + 2, base - 1, fh):
-            for ux in range(lo, hi - 1, unit):
+        stair = None
+        if kind == "mansion" and hi - lo >= 6:  # a stairwell: a darker strip, small windows
+            stair = lo + int(rng.integers(0, 2)) if rng.random() < 0.5 else hi - 2
+            c.rect(stair, top + 1, stair + 2, base, scale(wall, 0.84))
+        shop_h = fh + 1 if kind == "shop" else 0
+        for f, wy in enumerate(range(top + 2, base - 1 - shop_h, fh)):
+            if kind == "danchi" and fh >= 2:  # balcony band: a light rail, its shadow under it
+                c.rect(lo, wy + 1, hi, wy + 2, scale(wall, 1.06), normal=norm((0, -0.45, 0.85)))
+            if kind == "corridor" and fh >= 2:  # open walkway: a rail line, doors behind it
+                c.rect(lo, wy + 1, hi, wy + 2, scale(wall, 0.8))
+            for ux in range(lo, hi - 1, 3):
+                if stair is not None and stair - 1 <= ux <= stair + 1:
+                    continue
                 if rng.random() < 0.4:  # a lit flat: two windows side by side
                     ecol = FLAT if rng.random() < 0.85 else COOL
                     c.rect(ux, wy, ux + 2, wy + 1, scale(wall, 0.7), kind=WINDOW, rand=rng.random(), ecol=ecol)
-                elif rng.random() < 0.5:  # a dark one; the rest of the wall stays calm
+                elif kind == "corridor":  # a door on the walkway
+                    c.px(ux, wy, scale(wall, 0.7))
+                elif rng.random() < 0.5:
                     c.rect(ux, wy, ux + 2, wy + 1, scale(wall, 0.88))
+        if kind == "shop":  # ground floor: an awning, a lit shop front, a sign over it
+            gy = base - shop_h
+            awn = SHOP_AWNINGS[rng.integers(len(SHOP_AWNINGS))]
+            c.rect(lo - 1, gy, hi + 1, gy + 1, awn, normal=UP)
+            c.rect(lo, gy + 1, hi, base, scale(wall, 0.6), kind=WINDOW, rand=rng.random() * 0.3, ecol=WARM)
+            if top + 2 < gy - 2 and s >= 0.8 and rng.random() < 0.6:
+                sign = SIGNS[rng.integers(len(SIGNS))]
+                c.rect(sx if not right else sx - 1, top + 2, (sx if not right else sx - 1) + 1, gy - 1, sign,
+                       kind=SIGN, rand=0.0, ecol=sign)  # vertical sign down the corner
+        # roof
         roof = rng.random()
-        if roof < 0.2 and bw >= 6:  # water tank
+        dark = scale(wall, 0.75)
+        if roof < 0.2 and bw >= 6:  # water tank on its stand
             tx = x + int(rng.integers(1, bw - 3))
-            c.rect(tx, top - 2, tx + 2, top, scale(wall, 0.8))
-        elif roof < 0.35 and bw >= 8:  # stair house
+            c.rect(tx, top - 3, tx + 3, top - 1, dark)
+            c.px(tx, top - 1, dark)
+            c.px(tx + 2, top - 1, dark)
+        elif roof < 0.38 and bw >= 7:  # elevator / stair house
             tx = x + int(rng.integers(1, bw - 4))
             c.rect(tx, top - 2, tx + 3, top, wall, normal=UP)
+        elif roof < 0.5:  # antenna
+            tx = x + int(rng.integers(1, bw - 1))
+            c.rect(tx, top - 3, tx + 1, top, dark)
+        elif roof < 0.56 and bw >= 8 and s >= 0.8:  # a rooftop sign, only on the nearer rows
+            sign = SIGNS[rng.integers(len(SIGNS))]
+            tx = x + int(rng.integers(1, bw - 5))
+            c.rect(tx, top - 3, tx + 5, top - 1, sign, kind=SIGN, rand=0.0, ecol=sign)
+            c.px(tx + 1, top - 1, dark)
+            c.px(tx + 3, top - 1, dark)
 
     def building(self, c: Canvas, x, base, bw, bh, s, rng, warm=True):
         """A far house or shop, a few pixels big."""
