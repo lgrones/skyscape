@@ -12,44 +12,24 @@
    "first": 1,
    "colors": [
     "0c0e1a",
-    "0d1324",
     "141828",
-    "141a29",
-    "1b1c32",
-    "221d36",
-    "1c2133",
-    "24253a",
-    "2a2944",
-    "322938"
+    "24253a"
    ]
   },
   {
    "name": "buildings: walls and roofs",
-   "first": 11,
+   "first": 4,
    "colors": [
     "332b4b",
-    "31304f",
     "3a3557",
     "4b333a",
-    "3c3962",
-    "44375b",
     "4e3751",
     "483b65",
-    "493d71",
-    "484269",
     "643c54",
-    "4c4474",
-    "55446a",
     "574977",
     "624b5b",
-    "544e86",
-    "634c79",
-    "5b517a",
-    "5c5184",
     "715271",
     "675585",
-    "6a578e",
-    "745987",
     "855c87",
     "776393",
     "906b96"
@@ -57,7 +37,7 @@
   },
   {
    "name": "ground and street objects: path, curb, vending machine",
-   "first": 37,
+   "first": 17,
    "colors": [
     "513d65",
     "67527b",
@@ -66,44 +46,26 @@
   },
   {
    "name": "hills and haze",
-   "first": 40,
+   "first": 20,
    "colors": [
     "756baa",
-    "7b6da9",
-    "7970ad",
-    "856da5",
-    "8771a8",
-    "966c9c",
     "8a71a6",
-    "936fa3",
-    "9473a4",
-    "9c74a2",
-    "a9779d",
-    "a678a1",
-    "b27ba1"
+    "a678a1"
    ]
   },
   {
    "name": "sunset light: glow, lit rims and edges",
-   "first": 53,
+   "first": 23,
    "colors": [
     "b77c9b",
-    "bc809a",
     "c78395",
-    "d28791",
     "d8898c",
-    "e38d88",
-    "ed9283",
-    "f1927c",
-    "e99589",
-    "f29482",
-    "eb9592",
-    "f59986"
+    "ed9283"
    ]
   },
   {
    "name": "lights: lit windows, lamps, signs",
-   "first": 65,
+   "first": 27,
    "colors": [
     "986673",
     "ab728c",
@@ -120,29 +82,17 @@
   },
   {
    "name": "painted sky: only for edge pixels",
-   "first": 76,
+   "first": 38,
    "colors": [
     "1c2346",
     "2d386a",
     "38426f",
     "3d3e84",
     "3a5093",
-    "475ba8",
     "435cb6",
-    "445db8",
-    "495db6",
-    "4a61b9",
     "5d5fa0",
-    "5662ac",
-    "5464b6",
-    "5566b8",
     "5b65b3",
-    "5068c5",
-    "6566ad",
-    "6467b1",
-    "6767ad",
-    "6969ad",
-    "596dc6"
+    "5068c5"
    ]
   }
  ]

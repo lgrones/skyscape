@@ -6,11 +6,10 @@
   skyscape on | off | status                                  enable, or disable and restore the old wallpaper
   skyscape debug [next | prev | NAME | list | off]            pin a test scene on the screens (default: next);
                                                               the daemon pauses until `skyscape debug off`
-  skyscape art [original|master|init|edit|check|palette]      which painting is on screen; init makes
+  skyscape art [original | master | init | edit | check]      which painting is on screen; init makes
                                                               art/master.png, edit opens it in Aseprite
                                                               (and shows it, live on every save),
-                                                              check marks lone pixels in art/check.png,
-                                                              palette sorts the colours into groups
+                                                              check marks lone pixels in art/check.png
 """
 
 import argparse
@@ -108,7 +107,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="skyscape", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status", "debug", "art"])
     ap.add_argument("scene", nargs="?", help="for debug: next, prev, a scene name, list or off; "
-                                             "for art: original, master, init, edit, check or palette")
+                                             "for art: original, master, init, edit or check")
     ap.add_argument("--at", help="local time, HH:MM or ISO date-time (default now)")
     ap.add_argument("--weather", choices=sorted(wx.PRESETS), help="ignore the real weather")
     ap.add_argument("--lat", type=float)
@@ -183,8 +182,6 @@ def art(args):
         print(artprep.init())
     elif what == "check":
         print(artprep.check())
-    elif what == "palette":
-        print(artprep.reorder())
     elif what == "edit":
         if not artwork.MASTER.exists():
             artprep.init()
@@ -205,7 +202,7 @@ def art(args):
     elif what == "status":
         print(artwork.source())
     else:
-        raise SystemExit("skyscape art [original | master | init | edit | check | palette]")
+        raise SystemExit("skyscape art [original | master | init | edit | check]")
 
 
 QML = Path(__file__).resolve().parent.parent / "qml"

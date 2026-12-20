@@ -3,7 +3,7 @@
 Two sources, chosen with `skyscape art original|master`:
 
   original  art/dusk.png, GPT's 1920 x 360 painting, shown exactly at 4x. The reference.
-  master    art/master.png, the 960 x 180 hand-cleaned version, shown at 8x. It is
+  master    art/master.png, the cleaned 1920 x 360 version, shown at 4x. It is
             edited in Aseprite (art/master.aseprite); the daemon exports the "master"
             layer to master.png and re-renders whenever the .aseprite file is saved.
 
@@ -27,7 +27,7 @@ ORIGINAL = ART / "dusk.png"
 MASTER = ART / "master.png"
 MASTER_ASE = ART / "master.aseprite"
 SOURCE_FILE = STATE / "art"
-SCALES = {"original": 4, "master": 8}
+SCALES = {"original": 4, "master": 4}
 SKY = 0  # palette entry that marks sky in the master (first swatch; transparent in extra layers)
 SKY_KEY = (0, 255, 0)
 SKY_RAMP = ART / "sky.json"  # clean band colour per row, shown where the master is sky
