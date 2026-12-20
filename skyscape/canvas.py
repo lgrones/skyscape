@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 # tags
-SKY, SOLID, FOLIAGE, GLASS, CLOUD, WIRE, GROUND = range(7)
+SKY, SOLID, FOLIAGE, GLASS, CLOUD, WIRE, GROUND, WATER = range(8)
 
 # emissive kinds: what decides when a light is on (see render.light_state)
 WINDOW, LAMP, VENDING, SIGN, BEACON = range(1, 6)
@@ -43,6 +43,7 @@ class Canvas:
         self.erand = np.zeros((height, width), np.float32)
         self.ecol = np.zeros((height, width, 3), np.float32)
         self.sun = np.ones((height, width), np.float32)  # 0 where something casts shade
+        self.puddle = np.zeros((height, width), bool)  # where rain collects on the ground
         self.lights = []  # (x, y, colour, radius): point lights that light the ground at night
         # drawing state
         self.z = 0.5

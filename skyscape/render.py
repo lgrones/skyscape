@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from . import astro
-from .canvas import BEACON, CLOUD, GLASS, LAMP, SIGN, SKY, VENDING, WINDOW, Canvas
+from .canvas import BEACON, CLOUD, GLASS, GROUND, LAMP, SIGN, SKY, VENDING, WATER, WINDOW, Canvas
 from .scene import Lookout
 from .weather import Weather
 
@@ -128,7 +128,7 @@ def paint_sky(view: View, s: Sky, when: datetime, seed):
     g = np.exp(-(((xx - sx) / (w * 0.9)) ** 2) - ((yy - max(sy, hz * 0.7)) / (h * 0.22)) ** 2) * (0.15 + 0.75 * low)
     g = g * (1 - 0.7 * s.cloudiness) * (el > -12)
     t = steps(t, 12)
-    g = steps(g, 5)
+    g = steps(g, 14)
     img = mix(zen, hor, t[..., None])
     img = 1 - (1 - img) * (1 - glow * g[..., None])
     grey = lum(img)[..., None] * np.array([0.92, 0.95, 1.0], np.float32)
@@ -221,7 +221,7 @@ def draw_clouds(c: Canvas, view: View, s: Sky, when: datetime, seed):
     tall = when.month in (5, 6, 7, 8, 9)  # summer cumulus towers
     span = w + 160
     for i in range(pool):
-        x0, base = rng.uniform(0, span), rng.uniform(view.horizon * 0.25, view.horizon * 0.85)
+        x0, base = rng.uniform(0, span), rng.uniform(view.horizon * 0.2, view.horizon * 0.58)
         size, speed = rng.uniform(0.7, 1.4), rng.uniform(3, 8)
         heap = (rng.uniform(1.4, 2.6) if tall else rng.uniform(0.6, 1.2)) * size
         if i >= count:
@@ -257,10 +257,10 @@ def light_state(c: Canvas, s: Sky):
     return out
 
 
-def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11) -> np.ndarray:
+def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11, screen=320) -> np.ndarray:
     fov = fov or 90 * width / 320
     s = sky_state(when, lat, lon, weather)
-    scene = Lookout(width, height, when.month, seed)
+    scene = Lookout(width, height, when, seed, screen)
     view = View(width, height, scene.horizon, fov)
 
     c = Canvas(width, height)
@@ -319,6 +319,18 @@ def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fo
             dark_c, lit_c = dark_c * (0.8 - 0.15 * weather.intensity), lit_c * (0.85 - 0.15 * weather.intensity)
         lit[cloud_px] = mix(dark_c, lit_c, q[cloud_px][..., None])
 
+    # water mirrors the sky above the horizon; puddles only exist when it rains
+    mirror_rows = np.clip(2 * scene.horizon - np.arange(c.h) * 1.0 - scene.horizon * 0.15, 0, scene.horizon - 1).astype(int)
+    reflect = sky[mirror_rows]
+    water = c.tag == WATER
+    if weather.rain or weather.snow_depth > 0.02:
+        water = water | c.puddle
+    if water.any():
+        ripple = (np.arange(c.w)[None, :] + np.arange(c.h)[:, None] * 3) % 7 == 0
+        refl = mix(reflect * 0.78, np.array([0.2, 0.28, 0.36], np.float32), 0.3)
+        refl = np.where(ripple[..., None], refl * 1.12, refl)
+        lit[water] = mix(lit[water], refl[water], 0.85)
+
     lamps_on = float(np.clip((s.darkness - 0.35) / 0.3, 0, 1))
     if lamps_on and c.lights:  # pools of lamp light on nearby surfaces
         yy, xx = np.mgrid[0 : c.h, 0 : c.w].astype(np.float32)
@@ -355,19 +367,19 @@ def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fo
 def light_rays(img, c: Canvas, view: View, s: Sky):
     """Parallel shafts slanting down from the sun's side, drawn as a 50% screen like the references."""
     el = s.sun.elevation
-    if not (2 < el < 45) or s.cloudiness > 0.6 or s.weather.cloud_cover < 15:
+    if not (4 < el < 30) or s.cloudiness > 0.5 or not (15 <= s.weather.cloud_cover <= 75):
         return img
     h, w = img.shape[:2]
     sx, sy = view.place(s.sun)
-    dx, dy = w / 2 - sx, h * 0.75 - sy
-    m = math.hypot(dx, dy) or 1
-    dx, dy = dx / m, dy / m
+    # always slanted, never straight down: shafts read as columns otherwise
+    side = 1 if sx < w / 2 else -1
+    dx, dy = side * 0.75, 0.66
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     u = (xx - sx) * -dy + (yy - sy) * dx  # distance across the shafts
     along = (xx - sx) * dx + (yy - sy) * dy
     bands = (np.sin(u * 0.11) + 0.8 * np.sin(u * 0.037 + 1.7)) > 1.05
     fade = np.clip(1 - along / (w * 0.8), 0, 1) * (along > 0)
-    strength = 0.25 * (1 - s.cloudiness) * min(1, (s.weather.cloud_cover - 15) / 30)
+    strength = 0.18 * (1 - s.cloudiness) * min(1, (s.weather.cloud_cover - 15) / 30)
     a = bands * fade * strength * (c.depth > 0.1) * (checker((h, w)) < 0.5)
     return 1 - (1 - img) * (1 - key(SUN, el) * a[..., None])
 
