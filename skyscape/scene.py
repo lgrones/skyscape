@@ -205,6 +205,7 @@ class Lookout:
         c.z, c.t = 0.78, SOLID  # in front of the ridges, behind the city and the tower
         tower = round(self.w * 0.475)
         fuji = (self.w * 0.81 - self.screen * 0.3, self.w * 0.81 + self.screen * 0.3)
+        self._last_crane = -99
         x = 0
         while x < w:  # the band: tops 5-8 px over the horizon
             bw = int(rng.integers(3, 9))
@@ -242,6 +243,10 @@ class Lookout:
         elif roof < 0.35 and bw >= 5:  # tower crane
             mx = x + int(rng.integers(2, bw - 2))
             jib = 1 if rng.random() < 0.5 else -1
+            # only on low blocks (on a tower it reads as a lamp post), and never bunched
+            if bh > 10 or mx - self._last_crane < 20:
+                return
+            self._last_crane = mx
             c.rect(mx, top - 5, mx + 1, top, dark)  # mast, with its peak one px over the jib
             arm = top - 4
             c.rect(min(mx, mx + 5 * jib), arm, max(mx, mx + 5 * jib) + 1, arm + 1, dark)  # long jib
