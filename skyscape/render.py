@@ -423,9 +423,13 @@ def shade(c: Canvas, L: Light):
     if lamps_on and c.lights:  # pools of lamp light on nearby surfaces
         yy, xx = np.mgrid[0 : c.h, 0 : c.w].astype(np.float32)
         near = (c.depth < 0.25) & solid
-        for lx, ly, col, radius in c.lights:
+        for light in c.lights:
+            lx, ly, col, radius = light[:4]
             d = np.hypot(xx - lx, (yy - ly) * 0.75) / radius
             f = steps(np.clip(1 - d, 0, 1) ** 1.6, 4) * lamps_on * near
+            if len(light) > 4:  # a box the light skips: the lamp or machine that casts it
+                x0, y0, x1, y1 = light[4]
+                f = f * ~((xx >= x0) & (xx < x1) & (yy >= y0) & (yy < y1))
             lit = lit + c.alb * np.asarray(col, np.float32)[None, None] / 255 * f[..., None] * 0.9
 
     on = light_state(c, s)

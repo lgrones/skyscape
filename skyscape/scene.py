@@ -785,29 +785,34 @@ class Lookout:
 
 
     def vending(self, c: Canvas, x, rng):
+        """A drinks machine, measured off the concept painting: 21 x 35 px, a white body
+        that takes the dusk light, a display of four rows of drinks lit warm peach, a coin
+        slot at the right, a wide take-out flap, a darker base."""
         base = int(round(self.path_y(x))) + 3
         m = self.ppm(base)
-        W, H = int(round(1.0 * m)), int(round(1.83 * m))
-        body = [(232, 232, 228), (196, 48, 48), (60, 96, 176)][rng.integers(3)]
+        W, H = int(round(1.38 * m)), int(round(2.25 * m))
+        body = [(222, 220, 218), (196, 48, 48), (60, 96, 176)][rng.integers(3)]
         top = base - H
         c.z, c.t = 0.035, SOLID
         c.rect(x, top, x + W, base, body)
         c.rect(x + W - 2, top, x + W, base, scale(body, 0.82), normal=side_normal(True))
-        c.rect(x, top - 1, x + W, top, scale(body, 1.08), normal=UP)
-        c.rect(x + 1, top + 1, x + W - 3, top + 3, (240, 236, 220), kind=SIGN, rand=0.0, ecol=(255, 250, 235))  # header
-        win_top, win_bot = top + 4, top + int(H * 0.55)
-        c.rect(x + 1, win_top, x + W - 3, win_bot, (196, 214, 226), kind=VENDING, ecol=(226, 242, 255))
-        drinks = [(220, 60, 50), (60, 120, 220), (240, 200, 60), (80, 180, 90), (240, 240, 240), (150, 90, 60)]
-        for row, yy in enumerate(range(win_top + 1, win_bot - 1, 3)):
-            for i, xx in enumerate(range(x + 2, x + W - 3, 2)):
+        c.rect(x, top - 1, x + W, top, scale(body, 1.05), normal=UP)
+        c.rect(x + 1, top + 1, x + W - 3, top + 2, scale(body, 0.9))  # header band, unlit
+        win_top, win_bot = top + 3, top + int(H * 0.56)
+        glow = (255, 214, 176)
+        c.rect(x + 1, win_top, x + W - 3, win_bot, scale(body, 0.7))  # the case behind the glass
+        drinks = [(220, 90, 70), (90, 130, 210), (236, 200, 90), (110, 180, 110), (240, 236, 228), (170, 110, 80)]
+        for row, yy in enumerate(range(win_top + 1, win_bot - 2, 4)):  # lit rows of drinks, dark gaps
+            c.rect(x + 2, yy, x + W - 4, yy + 2, (200, 190, 184), kind=VENDING, ecol=glow)
+            for i, xx in enumerate(range(x + 2, x + W - 4, 2)):
                 col = drinks[(i * 3 + row * 2 + x) % len(drinks)]
-                c.rect(xx, yy, xx + 1, yy + 2, col, kind=VENDING, ecol=col)
-            c.rect(x + 1, yy + 2, x + W - 3, yy + 3, (120, 130, 140), kind=VENDING, ecol=(150, 160, 170))  # buttons
-        c.rect(x + W - 6, win_bot + 2, x + W - 4, win_bot + 5, (40, 40, 44))  # coin slot / card reader
-        c.rect(x + 2, base - 5, x + W - 4, base - 2, (30, 30, 34))  # take-out flap
-        c.rect(x + 2, base - 5, x + W - 4, base - 4, scale(body, 0.6))
-        c.lights.append((x + W / 2, (win_top + win_bot) / 2, (200, 226, 255), self.h * 0.2))
-
+                lit = tuple(round(col[k] * 0.3 + glow[k] * 0.7) for k in range(3))  # seen through warm light
+                c.rect(xx, yy, xx + 1, yy + 2, col, kind=VENDING, ecol=lit)
+        c.rect(x + W - 6, win_bot + 3, x + W - 4, win_bot + 6, (40, 40, 44))  # coin slot / card reader
+        c.rect(x + 2, base - 7, x + W - 3, base - 3, (30, 30, 34))  # take-out flap
+        c.rect(x + 2, base - 7, x + W - 3, base - 6, scale(body, 0.6))
+        c.rect(x, base - 2, x + W, base, scale(body, 0.7))  # base
+        c.lights.append((x + W / 2, (win_top + win_bot) / 2, (255, 210, 170), self.h * 0.15, (x, top - 1, x + W, base)))
 
     def bin(self, c: Canvas, x, rng):
         base = int(round(self.path_y(x))) + 4
