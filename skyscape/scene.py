@@ -235,9 +235,49 @@ class Lookout:
         elif roof < 0.5:
             c.rect(x + bw // 2, top - 3, x + bw // 2 + 1, top, scale(col, 0.85))
 
+    LANDMARK = "tokyo-tower"  # or "skytree"
+
     def landmarks(self, c: Canvas):
         c.z = 0.78  # in front of the ridges, like the concept painting
-        self.skytree(c, round(self.w * 0.475), self.horizon + 1)
+        if self.LANDMARK == "skytree":
+            self.skytree(c, round(self.w * 0.475), self.horizon + 1)
+        else:  # its foot stands a little higher so the flared legs show over the roofs;
+            c.z = 0.62  # and less haze, or its red greys out
+            self.tokyo_tower(c, round(self.w * 0.475), self.horizon - 2)
+
+    # Tokyo Tower measured off a photo (refs/tokyotower_photo.png), 34 px tall: (width,
+    # paint) per row, top to bottom. r/w red or white, R red lattice with a darker core,
+    # D the white main deck with windows, O open legs (the arch shows through between them).
+    TOKYO_TOWER = ([(1, "r")] * 2 + [(1, "w")] * 3 + [(1, "r")] * 2 + [(3, "w")] * 4 + [(3, "r")] * 3
+                   + [(3, "w")] * 3 + [(3, "r")] * 3 + [(7, "D")] * 2 + [(5, "R")] * 5 + [(7, "R")] * 3
+                   + [(9, "R"), (11, "R"), (13, "O"), (15, "O")])
+
+    def tokyo_tower(self, c: Canvas, cx, base):
+        red, white = (214, 74, 44), (236, 232, 226)
+        core, deck = (150, 52, 40), (196, 200, 206)
+        rows = self.TOKYO_TOWER
+        top = base - len(rows)
+        for i, (w, paint) in enumerate(rows):
+            y, half = top + i, w // 2
+            last = i == len(rows) - 1
+            for x in range(cx - half, cx + half + 1):
+                d = abs(x - cx)
+                if paint == "O" and d < half - 1:
+                    continue  # open between the legs
+                col = white if paint in "wD" else red
+                if paint == "R" and d < half:
+                    col = core
+                if paint == "D" and i == rows.index((7, "D")) + 1 and d < half:
+                    c.px(x, y, deck, kind=WINDOW, rand=0.5, ecol=WARM)
+                    continue
+                # an open lattice catches light from above: faces tilt up a little
+                side = (0.45 if x > cx else -0.45) if half > 0 and d == half else 0.0
+                n = norm((side, -0.45, 0.85))
+                c.px(x, y, col, normal=n)
+                if last:  # the legs run on down behind the roofs
+                    c.rect(x, y + 1, x + 1, self.horizon + 2, col, normal=n)
+        c.px(cx, top - 1, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
+
 
     # Tokyo Skytree measured off a photo (refs/skytree_photo.png), 34 px tall, widths x1.4
     # so it reads, rounded to odd widths around one centre column. Top to bottom:
@@ -257,7 +297,7 @@ class Lookout:
                 edge = half > 0 and abs(x - cx) == half
                 # below the deck the lattice reads as a darker core between two lit legs
                 col = steel if (i > 16 and abs(x - cx) < half) else white
-                c.px(x, y, col, normal=side_normal(x > cx) if edge else FRONT)
+                c.px(x, y, col, normal=norm(((0.45 if x > cx else -0.45) if edge else 0.0, -0.45, 0.85)))
             if i in (15, 16):  # main deck windows
                 for x in range(cx - 2, cx + 3):
                     c.px(x, y, (150, 160, 180), kind=WINDOW, rand=0.5, ecol=COOL) if i == 16 else None
