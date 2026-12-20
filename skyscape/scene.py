@@ -87,7 +87,7 @@ class Lookout:
         self.leaves = None  # optional separate Canvas for the tree row, swayed live
         self.trunks = []  # kept for the live shader: x of trees that sway from a root
         self.train = None  # (canvas, y, depth) once the railway is built
-        self.bush_depth = 0.3
+        self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
 
     def rng(self, salt: int):
         return np.random.default_rng([self.seed, salt])
@@ -568,30 +568,44 @@ class Lookout:
     # -- near -----------------------------------------------------------------
 
     def treeline(self, c: Canvas):
-        """Dark tree crowns between the houses and the fence, in clumps; on their own
-        canvas when the live wallpaper sways them."""
+        """Garden trees behind the fence, as in the concept painting: a few broad crowns
+        standing well over the railing, spaced with gaps, each a dome of leaf clumps with
+        a lobed top that catches the light and a dark inside; on their own canvas when the
+        live wallpaper sways them."""
         rng = self.rng(3)
         lc = self.leaves if self.leaves is not None else c
         leaves = season_leaves(self.month)
         lc.t, lc.z = FOLIAGE, self.bush_depth
-        x = rng.uniform(-20, 20)
-        bottom = self.path_y(0)
+        rail, bottom = self.rail_y(0), self.path_y(0)
+        x = rng.uniform(-10, 30)
         while x < self.w + 20:
-            width = rng.uniform(18, 50)
-            crown = rng.uniform(4, 13)  # how far the clump rises above the fence line
+            width = rng.uniform(26, 58)  # broadleaf crowns: wider than tall
+            crown = rng.uniform(12, 24)  # how far the crown stands over the railing
             pal = EVERGREEN if (leaves is None or rng.random() < 0.6) else [scale(v, 0.8) for v in leaves]
-            for k in range(int(width / 2.2)):  # back to front, low to high: a rounded mound of crowns
-                u = rng.uniform(0.05, 0.95)
-                px_ = x + u * width
-                lift = crown * math.sin(math.pi * u) ** 0.7 * rng.uniform(0.6, 1.0)
-                rx = rng.uniform(4, 8)
-                lc.blob(px_, bottom - 6 - lift + rng.uniform(-2, 4), rx, rx * rng.uniform(0.75, 0.95),
-                        scale(pal[rng.integers(len(pal))], 0.8), rng, ragged=0.75, occ=rng.uniform(0.65, 0.95))
-            for k in range(int(width / 6)):  # fill under the crowns down to the path
-                lc.blob(x + rng.uniform(0, width), bottom - rng.uniform(0, 5), rng.uniform(5, 9), rng.uniform(4, 6),
-                        scale(DARK_LEAVES[rng.integers(3)], 0.85), rng, ragged=0.6, occ=0.6)
-            x += width + rng.uniform(8, 60)
+            self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, rng)
+            # sometimes a second crown right beside it, so trees group; else a gap
+            x += width * (rng.uniform(0.45, 0.75) if rng.random() < 0.3 else 1) + (
+                rng.uniform(15, 110) if rng.random() >= 0.3 else 0)
         lc.t = SOLID
+
+    def tree_crown(self, lc: Canvas, cx, top, width, bottom, pal, rng):
+        """One crown: a dark mass low inside it, then big leaf clumps along a flattened
+        dome from the sides up, so the upper ones sit in front and their lit tops make the
+        bumpy outline."""
+        half = width / 2
+        dark = scale(DARK_LEAVES[rng.integers(3)], 0.85)
+        height = bottom - top
+        lc.blob(cx, top + height * 0.62, half * 0.9, height * 0.42, dark, rng, ragged=0.5, occ=0.55)
+        n = int(rng.integers(7, 12))
+        for k in range(n):
+            t = k / max(1, n - 1)  # 0 low at the sides .. 1 on top
+            side = rng.uniform(-1, 1) * (1 - 0.55 * t)
+            lx = cx + side * half * 0.85
+            ly = top + abs(side) ** 1.6 * height * 0.35 + (1 - t) * rng.uniform(2, 6)
+            r = min(14.0, rng.uniform(0.26, 0.4) * width * (0.75 + 0.35 * t))
+            col = scale(pal[rng.integers(len(pal))], 0.82 + 0.14 * t)  # the top a step lighter
+            lc.blob(lx, ly + r * 0.75, r, r * rng.uniform(0.7, 0.85), col, rng, ragged=0.3,
+                    occ=rng.uniform(0.8, 0.98))
 
     def foreground(self, c: Canvas):
         rng = self.rng(4)
