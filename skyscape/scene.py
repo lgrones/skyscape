@@ -25,8 +25,10 @@ HOUSE_ROOFS = [(84, 88, 104), (72, 78, 96), (96, 92, 100), (78, 84, 92), (110, 8
 HOUSE_WALLS = [(236, 226, 210), (220, 206, 190), (206, 200, 204), (226, 214, 196), (196, 184, 172), (214, 210, 200),
                (230, 220, 222), (184, 176, 170)]
 ROOFS = [(112, 122, 136), (96, 104, 122), (146, 100, 88), (90, 122, 118), (152, 152, 156), (128, 116, 110)]
+APARTMENT_WALLS = [(196, 194, 200), (186, 184, 194), (204, 198, 188), (176, 178, 186), (194, 188, 180)]
 TOWERS = [(232, 234, 238), (204, 214, 226), (182, 198, 216), (236, 226, 212), (214, 214, 220), (198, 204, 200)]
 WARM = (255, 212, 140)
+FLAT = (255, 172, 96)  # an apartment's lit window: orange, as in the painting
 COOL = (206, 224, 255)
 LEAVES = [(58, 104, 66), (48, 90, 60), (74, 118, 70), (62, 98, 74)]
 EVERGREEN = [(46, 84, 66), (38, 72, 58), (56, 92, 70)]
@@ -341,13 +343,15 @@ class Lookout:
                 bw = int(rng.uniform(6, 15) * s) + 2
                 d = self.district(x)
                 bh = int(rng.uniform(4.5, 6.2) * s) + 2
-                if r <= 5 and rng.random() < 0.03 + 0.08 * max(0, d):
-                    # mid-rise; in the far rows it stays under the ridge so the hills read
-                    tall = int(bh * rng.uniform(2.2, 3.4))
+                if r < self.rows - 2 and (r < rail_row or rng.random() < 0.7):
+                    # the field, as in the concept painting: apartment blocks of very mixed
+                    # heights, past the railway too; never over the ridge or Fuji
+                    bw = int(rng.uniform(5, 12) * max(s, 0.45) * 1.6) + 3
+                    floors = int(rng.integers(1, 5)) + (int(rng.integers(0, 5)) if d > 0.1 or rng.random() < 0.2 else 0)
                     under_fuji = abs(x - self.w * 0.81) < self.screen * 0.3
-                    if r <= 3 or under_fuji:
-                        tall = min(tall, base - (self.horizon - self.RIDGE + 1))
-                    self.block(c, x, base, int(bw * 1.1), tall, s, rng)
+                    under_tower = abs(x + bw / 2 - self.w * 0.475) < bw / 2 + 9
+                    cap = self.horizon - (2 if under_fuji or under_tower else 6)
+                    self.apartment(c, x, base, bw, floors, s, rng, cap)
                 elif s >= 1.15:
                     self.house(c, x, base, bw, bh, s, rng)
                 else:
@@ -360,6 +364,36 @@ class Lookout:
             c.t = SOLID
             if r == rail_row:
                 self.railway(c, base, s)
+
+    def apartment(self, c: Canvas, x, base, bw, floors, s, rng, cap):
+        """An apartment block: light concrete (lavender at dusk, like the painting), flat
+        roof, a darker side, floors of windows that light up in small groups (one flat at
+        a time), and now and then a water tank or a stair house on the roof."""
+        wall = scale(APARTMENT_WALLS[rng.integers(len(APARTMENT_WALLS))], rng.uniform(0.84, 1.08))
+        fh = max(2, round(2.2 * s))
+        top = max(cap, base - floors * fh - 1)
+        right = x + bw / 2 < self.w / 2
+        c.rect(x, top, x + bw, base, wall)
+        sw = max(1, round(bw * 0.15))
+        sx = x + bw - sw if right else x
+        c.rect(sx, top, sx + sw, base, scale(wall, 0.95), normal=side_normal(right))
+        c.rect(x, top, x + bw, top + 1, scale(wall, 1.06), normal=UP)  # parapet
+        lo, hi = (x + 1, sx - 1) if right else (sx + sw + 1, x + bw - 1)
+        unit = 3
+        for wy in range(top + 2, base - 1, fh):
+            for ux in range(lo, hi - 1, unit):
+                if rng.random() < 0.4:  # a lit flat: two windows side by side
+                    ecol = FLAT if rng.random() < 0.85 else COOL
+                    c.rect(ux, wy, ux + 2, wy + 1, scale(wall, 0.7), kind=WINDOW, rand=rng.random(), ecol=ecol)
+                elif rng.random() < 0.5:  # a dark one; the rest of the wall stays calm
+                    c.rect(ux, wy, ux + 2, wy + 1, scale(wall, 0.88))
+        roof = rng.random()
+        if roof < 0.2 and bw >= 6:  # water tank
+            tx = x + int(rng.integers(1, bw - 3))
+            c.rect(tx, top - 2, tx + 2, top, scale(wall, 0.8))
+        elif roof < 0.35 and bw >= 8:  # stair house
+            tx = x + int(rng.integers(1, bw - 4))
+            c.rect(tx, top - 2, tx + 3, top, wall, normal=UP)
 
     def building(self, c: Canvas, x, base, bw, bh, s, rng, warm=True):
         """A far house or shop, a few pixels big."""
