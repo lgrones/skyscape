@@ -668,6 +668,7 @@ class Lookout:
 
     def foreground(self, c: Canvas):
         rng = self.rng(4)
+        self.ground_shadow(c)
         self.path(c, rng)
         self.railing(c, rng)
         if self.screens >= 3:
@@ -703,13 +704,26 @@ class Lookout:
         c.rect(14, bal + 26, 21, bal + 31, (200, 200, 204))  # AC unit
         c.rect(15, bal + 27, 20, bal + 30, (150, 150, 156))
 
+    def ground_shadow(self, c: Canvas):
+        """Behind the lower half of the fence the bottoms of houses and trees sit in deep
+        shadow, as in the painting (near black from the middle rail down): it grounds the
+        row. Only sky and sun light fade; lit windows still show."""
+        top, bottom = int(self.rail_y(0)) + 4, int(self.path_y(0)) + 1
+        t = np.clip((np.arange(self.h) - top) / 4, 0, 1)[:, None] * (np.arange(self.h) <= bottom)[:, None]
+        for cv in (c, self.leaves):
+            if cv is None:
+                continue
+            behind = cv.depth > 0.06
+            cv.occ = np.where(behind, cv.occ * (1 - 0.8 * t), cv.occ).astype(np.float32)
+            cv.sun = np.where(behind, cv.sun * (1 - 0.9 * t), cv.sun).astype(np.float32)
+
     def path(self, c: Canvas, rng):
         h, w = self.h, self.w
         top = self.path_y(0)
         c.t, c.z = GROUND, 0.04
         yy, xx = np.mgrid[0:h, 0:w]
         surface = yy >= top + 1
-        base = np.array([150, 140, 136], np.float32)
+        base = np.array([112, 104, 104], np.float32)
         noise = rng.random((h, w))
         col = np.broadcast_to(base, (h, w, 3)).copy()
         col[noise < 0.08] *= 0.9
@@ -738,7 +752,7 @@ class Lookout:
             y = int(round(self.rail_y(x)))
             mid = int(round((self.rail_y(x) + self.path_y(x)) / 2))
             c.rect(x, y - 1, x + 1, y, scale(rail, 1.15), normal=UP)
-            c.rect(x, y, x + 1, y + 1, rail, occ=0.8)
+            c.rect(x, y, x + 1, y + 2, rail, occ=0.8)  # top rail 2 px, as in the painting
             c.rect(x, mid, x + 1, mid + 1, rail, occ=0.85)
         step = int(round(2.0 * self.ppm(self.path_y(0))))  # a post every 2 m
         for px_ in range(int(rng.integers(2, step)), self.w, step):
@@ -787,19 +801,21 @@ class Lookout:
 
 
     def utility_pole(self, c: Canvas, ux):
-        """A concrete pole: 0.35 m thick, crossarms, a transformer, step bolts and the
-        yellow-black guard sleeve at the bottom."""
+        """A concrete pole, measured off the concept painting: 8 px thick and round (a lit
+        edge, the body, a shaded edge), two crossarms near the top, a transformer hanging
+        beside it, step bolts and the yellow-black guard sleeve at the bottom. Returns the
+        wire anchors: (left, right) for each of the two wires."""
         h = self.h
         bottom = int(round(self.path_y(ux))) + 1
         m = self.ppm(bottom)
-        wpx = max(3, int(round(0.35 * m)))
-        top = int(h * 0.04)
-        concrete = (128, 126, 122)
+        wpx = max(4, int(round(0.52 * m)))
+        top = int(h * 0.05)
+        concrete = (98, 96, 94)  # dark enough to stand against the dusk sky
         c.z, c.t = 0.08, SOLID
-        for y in range(top, bottom):
-            x0, x1 = ux, ux + wpx
-            c.rect(x0, y, x1, y + 1, concrete, normal=side_normal(False))
-            c.rect(x0 + (x1 - x0) // 2, y, x1, y + 1, concrete, normal=side_normal(True))
+        c.rect(ux, top, ux + wpx, bottom, concrete)  # body, facing us
+        c.rect(ux, top, ux + 1, bottom, concrete, normal=norm((-0.75, 0, 0.66)))  # round: left edge
+        c.rect(ux + wpx - 2, top, ux + wpx, bottom, concrete, normal=side_normal(True))  # and right
+        c.rect(ux, top - 1, ux + wpx, top, scale(concrete, 1.05), normal=UP)  # cap
         for y in range(int(h * 0.3), bottom - 30, 6):  # step bolts
             c.rect(ux - 1, y, ux, y + 1, (70, 68, 66))
             c.rect(ux + wpx, y + 3, ux + wpx + 1, y + 4, (70, 68, 66))
@@ -807,35 +823,37 @@ class Lookout:
         for y in range(bottom - guard, bottom):
             col = (178, 158, 92) if ((y // 3) % 2) else (66, 62, 58)
             c.rect(ux - 1, y, ux + wpx + 1, y + 1, col)
-        arms = []
-        for i, ay in enumerate((int(h * 0.08), int(h * 0.135))):
-            half = int(round((0.95 - i * 0.25) * m))
-            c.rect(ux - half, ay, ux + wpx + half, ay + 1, (72, 70, 68), normal=UP)
+        anchors = []
+        for i, ay in enumerate((int(h * 0.067), int(h * 0.1))):
+            half = int(round((0.85 - i * 0.12) * m))
+            c.rect(ux - half, ay, ux + wpx + half, ay + 1, (84, 82, 80), normal=UP)
             c.rect(ux - half, ay + 1, ux + wpx + half, ay + 2, (52, 50, 50))
-            for ix in (ux - half, ux + wpx + half - 1):  # insulators
+            for ix in (ux - half + 1, ux + wpx + half - 2):  # insulators
                 c.rect(ix, ay - 1, ix + 1, ay, (200, 200, 196))
-            arms += [(ux - half, ay - 1), (ux + wpx + half - 1, ay - 1)]
-        tw, th = int(round(0.55 * m)), int(round(1.0 * m))
-        ty = int(h * 0.19)
-        c.rect(ux + wpx, ty + 2, ux + wpx + 2, ty + 3, (60, 60, 60))
-        c.rect(ux + wpx + 2, ty, ux + wpx + 2 + tw, ty + th, (138, 146, 140), normal=side_normal(False))
-        c.rect(ux + wpx + 2 + tw // 2, ty, ux + wpx + 2 + tw, ty + th, (138, 146, 140), normal=side_normal(True))
-        c.rect(ux + wpx + 1, ty - 1, ux + wpx + 3 + tw, ty, (110, 116, 112), normal=UP)
-        return arms
-
+            anchors.append(((ux - half + 1, ay - 1), (ux + wpx + half - 2, ay - 1)))
+        tw, th = int(round(0.8 * m)), int(round(1.3 * m))  # 12 x 20 px, as in the painting
+        ty, tx = int(h * 0.15), ux + wpx + 3
+        c.rect(ux + wpx, ty + 2, tx, ty + 3, (60, 60, 60))  # bracket
+        c.rect(ux + wpx, ty + th - 3, tx, ty + th - 2, (60, 60, 60))
+        tank = (108, 116, 110)
+        c.rect(tx, ty, tx + tw, ty + th, tank)
+        c.rect(tx, ty, tx + 1, ty + th, tank, normal=norm((-0.75, 0, 0.66)))
+        c.rect(tx + tw - 2, ty, tx + tw, ty + th, tank, normal=side_normal(True))
+        c.rect(tx - 1, ty - 1, tx + tw + 1, ty, scale(tank, 0.85), normal=UP)  # lid
+        c.rect(tx, ty + th // 3, tx + tw, ty + th // 3 + 1, scale(tank, 0.8))  # cooling band
+        return anchors
 
     def wires(self, c: Canvas, anchors):
+        """Two calm wires, as in the painting: from crossarm to crossarm with a shallow
+        sag, and on past the outer poles to the next ones off screen, a little lower there."""
         c.t = WIRE
         wire = (36, 34, 40)
-        anchors = sorted(anchors, key=lambda a: a[0][0])
-        for i, arms in enumerate(anchors):
-            for j, (ax, ay) in enumerate(arms):
-                if i == 0:
-                    c.curve((ax, ay), (-2, ay + 10 + j * 6), 2 + j, wire)
-                if i + 1 < len(anchors):
-                    bx, by = anchors[i + 1][j]
-                    c.curve((ax, ay), (bx, by), 10 + j * 3, wire)
-                else:
-                    c.curve((ax, ay), (self.w + 2, ay + 22 + j * 9 + (j % 2) * 5), 8 + j * 3, wire)
+        anchors = sorted(anchors, key=lambda a: a[0][0][0])
+        for j in range(2):
+            first, last = anchors[0][j], anchors[-1][j]
+            c.curve((-2, first[0][1] + 5), first[0], 3, wire)
+            for a, b in zip(anchors, anchors[1:]):
+                (_, ra), (lb, _) = a[j], b[j]
+                c.curve(ra, lb, 6 + (lb[0] - ra[0]) / 100, wire)
+            c.curve(last[1], (self.w + 2, last[1][1] + 5), 3, wire)
         c.t = SOLID
-
