@@ -860,7 +860,7 @@ class Lookout:
         cx, cy = ux + wpx / 2, ay
         vx, vy = cx - self.w / 2, cy - self.horizon
         n = math.hypot(vx, vy)
-        L = 0.95 * m  # projected length of the arm
+        L = 1.8 * m  # projected length of the arm
         dx, dy = vx / n * L / 2, vy / n * L / 2
         near = (int(round(cx + dx)), int(round(cy + dy)))
         far = (int(round(cx - dx)), int(round(cy - dy)))
