@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from . import astro
-from .canvas import BEACON, CLOUD, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, Canvas
+from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, Canvas
 from .scene import Lookout
 from .weather import Weather
 
@@ -30,7 +30,7 @@ HORIZ = [(20, 28, 58), (20, 28, 58), (34, 44, 88), (110, 90, 140), (214, 120, 11
 GLOW = [(0, 0, 0), (0, 0, 0), (24, 10, 24), (130, 56, 64), (236, 116, 64), (255, 146, 66), (255, 184, 110),
         (255, 230, 186), (255, 246, 226), (255, 250, 236)]
 SUN = [(255, 110, 70)] * 5 + [(255, 132, 72), (255, 164, 92), (255, 200, 138), (255, 238, 212), (255, 250, 236)]
-AMB = [0.17, 0.17, 0.24, 0.52, 0.74, 0.74, 0.66, 0.6, 0.62, 0.64]  # sky light strength
+AMB = [0.17, 0.17, 0.24, 0.52, 0.74, 0.74, 0.66, 0.56, 0.48, 0.48]  # sky light strength
 CLOUD_LIT = [(46, 52, 84), (46, 52, 84), (62, 66, 108), (150, 120, 168), (250, 160, 136), (255, 178, 124),
              (255, 206, 160), (255, 232, 204), (255, 255, 255), (255, 255, 255)]
 CLOUD_DARK = [(24, 30, 56), (24, 30, 56), (34, 42, 80), (76, 74, 128), (130, 96, 142), (150, 110, 150),
@@ -111,7 +111,9 @@ class View:
         """Toward a light in view space, plus a fill toward the viewer so fronts aren't always in shadow."""
         e = math.radians(body.elevation)
         dx = math.sin(math.radians(body.azimuth - 180)) * math.cos(e)
-        v = np.array([dx, -math.sin(e) * 1.2, 0.1], np.float32)
+        # the view faces south, so the midday sun stands behind the buildings; light them
+        # partly from the front anyway, as a painter would, or every facade is in shadow
+        v = np.array([dx, -math.sin(e) * 1.2, 0.3], np.float32)
         return v / np.linalg.norm(v)
 
 
@@ -346,8 +348,15 @@ def shade(c: Canvas, L: Light):
     solid = (c.tag != SKY) & (c.tag != CLOUD)
 
     lam = np.clip(np.einsum("hwc,c->hw", n, L.sun_dir), 0, 1) * L.sun_vis * c.sun
-    sunlit = np.where(c.depth > 0.6, np.round(lam), steps(lam, 1))  # far surfaces: flat, no checker
-    shadecol = c.occ[..., None] * L.sky_light + sunlit[..., None] * L.sun_col * 0.85
+    # three tones of sun: none, a little (walls facing us), full (what faces up into it).
+    # Flat planes take one tone each; only round things (foliage) dither at the band edge,
+    # or a wall whose one normal lands in the strip comes out as a checkerboard.
+    band = np.round(lam * 2)
+    sunlit = np.where((c.tag == FOLIAGE) & (c.depth <= 0.6), steps(lam, 2) * 2, band)
+    sunlit = np.choose(np.clip(sunlit, 0, 2).astype(np.int8), [0.0, 0.45, 1.0]).astype(np.float32)
+    # sky light comes from above: what faces up gets more of it (lit tree tops at dusk)
+    hemi = 1 + 0.3 * np.clip(-n[..., 1], 0, 1)
+    shadecol = (c.occ * hemi)[..., None] * L.sky_light + sunlit[..., None] * L.sun_col * 0.85
     if s.moon.elevation > 0 and el < -4:
         mlam = np.clip(np.einsum("hwc,c->hw", n, View.light_dir(s.moon)), 0, 1)
         moon = steps(mlam, 2) * 0.16 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
