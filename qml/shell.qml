@@ -131,6 +131,9 @@ ShellRoot {
                     property real trainOn: root.manifest?.train_on ? 1 : 0
                     property real trainPeriod: root.manifest?.train_period ?? 240
                     property real trainSpeed: root.manifest?.train_speed ?? 24
+                    property real month: root.manifest?.month ?? 0
+                    property real cloudiness: root.manifest?.cloudiness ?? 0
+                    property real pathY: root.manifest?.path_y ?? 172
                     property vector4d trunks: {
                         const t = (root.manifest?.trunks ?? []).concat([-1000, -1000, -1000, -1000]);
                         return Qt.vector4d(t[0], t[1], t[2], t[3]);

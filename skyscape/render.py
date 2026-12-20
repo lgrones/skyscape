@@ -634,6 +634,9 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "train_period": TRAIN_PERIOD,
         "train_speed": TRAIN_SPEED,
         "precip_color": [0.7, 0.76, 0.88],
+        "month": when.month,  # petals in spring, falling leaves in autumn, fireflies in summer
+        "cloudiness": s.cloudiness,
+        "path_y": float(scene.path_y(0)),
     }
     return Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), train, params)
 
