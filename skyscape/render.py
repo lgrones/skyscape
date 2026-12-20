@@ -568,7 +568,16 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         e8 = Image.fromarray((np.clip(emit, 0, 1) * 255).astype(np.uint8))
         near = np.asarray(e8.filter(ImageFilter.GaussianBlur(1)), np.float32) / 255
         far = np.asarray(e8.filter(ImageFilter.GaussianBlur(3)), np.float32) / 255
-        bloom = steps(np.clip((near * 0.85 + far * 0.6) * s.darkness - 0.06, 0, 1), 6)
+        # and a wide soft halo: big or close lights (house windows, the vending machine,
+        # lamps, signs) spread a warm pool into the dark; in stepped rings that dither only
+        # where two rings meet (codixel's effects), the brightest part small at the source
+        wide = np.asarray(e8.filter(ImageFilter.GaussianBlur(8)), np.float32) / 255
+        glow = near * 0.55 + far * 0.6 + wide * 1.6
+        # step the brightness as one value and colour it after, or each channel steps at its
+        # own radius and every light gets a red fringe
+        amount = glow.max(-1)
+        hue = glow / np.maximum(amount, 1e-4)[..., None]
+        bloom = steps(np.clip(amount * s.darkness - 0.05, 0, 1), 6)[..., None] * hue
         out = 1 - (1 - out) * (1 - bloom)
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)
