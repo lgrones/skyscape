@@ -30,6 +30,9 @@ HORIZ = [(20, 28, 58), (20, 28, 58), (34, 44, 88), (110, 90, 140), (214, 120, 11
 GLOW = [(0, 0, 0), (0, 0, 0), (24, 10, 24), (130, 56, 64), (236, 116, 64), (255, 146, 66), (255, 184, 110),
         (255, 230, 186), (255, 246, 226), (255, 250, 236)]
 SUN = [(255, 110, 70)] * 5 + [(255, 132, 72), (255, 164, 92), (255, 200, 138), (255, 238, 212), (255, 250, 236)]
+SUMMER_ZENITH = (22, 88, 214)
+SUMMER_HORIZ = (222, 230, 232)
+SUMMER_SUN = (255, 234, 190)
 AMB = [0.17, 0.17, 0.24, 0.52, 0.74, 0.74, 0.66, 0.56, 0.48, 0.48]  # sky light strength
 CLOUD_LIT = [(46, 52, 84), (46, 52, 84), (62, 66, 108), (150, 120, 168), (250, 160, 136), (255, 178, 124),
              (255, 206, 160), (255, 232, 204), (255, 255, 255), (255, 255, 255)]
@@ -81,6 +84,16 @@ class Sky:
     hour: float
     cloudiness: float
     darkness: float
+    summer: float = 0.0  # how far into summer the daylight is: 0 at night or in mid-winter, 1 at a July noon
+
+    def zenith(self):
+        return mix(key(ZENITH, self.sun.elevation), np.array(SUMMER_ZENITH, np.float32) / 255, self.summer)
+
+    def horiz(self):
+        return mix(key(HORIZ, self.sun.elevation), np.array(SUMMER_HORIZ, np.float32) / 255, self.summer)
+
+    def sun_col(self):
+        return mix(key(SUN, self.sun.elevation), np.array(SUMMER_SUN, np.float32) / 255, self.summer)
 
 
 def sky_state(when, lat, lon, weather) -> Sky:
@@ -89,7 +102,12 @@ def sky_state(when, lat, lon, weather) -> Sky:
     cloudiness = 1.0 if weather.fog else float(np.clip((weather.cloud_cover - 35) / 65, 0, 1))
     darkness = float(np.clip((6 - sun.elevation) / 12, 0, 1))
     darkness = min(1.0, darkness + 0.18 * cloudiness * (1 - darkness) + (0.12 if weather.storm else 0))
-    return Sky(sun, moon, weather, when.hour + when.minute / 60, cloudiness, darkness)
+    # summer days: deep saturated blue overhead, warm haze at the horizon, a yellower sun;
+    # only in full daylight, so dawn, dusk and night keep their colours all year
+    doy = when.timetuple().tm_yday
+    season = 0.5 + 0.5 * math.cos(2 * math.pi * (doy - 196) / 365)
+    day = float(np.clip((sun.elevation - 4) / 14, 0, 1))
+    return Sky(sun, moon, weather, when.hour + when.minute / 60, cloudiness, darkness, season * day)
 
 
 class View:
@@ -123,7 +141,7 @@ class View:
 def paint_sky(view: View, s: Sky, when: datetime, seed, star_mask=None):
     w, h, hz = view.w, view.h, view.horizon
     el = s.sun.elevation
-    zen, hor, glow = key(ZENITH, el), key(HORIZ, el), key(GLOW, el)
+    zen, hor, glow = s.zenith(), s.horiz(), key(GLOW, el)
     yy = np.arange(h, dtype=np.float32)[:, None]
     xx = np.arange(w, dtype=np.float32)[None, :]
     t = np.broadcast_to(np.clip(yy / hz, 0, 1) ** 1.5, (h, w))
@@ -190,7 +208,7 @@ def sun_disc(img, view, s):
     if s.sun.elevation < -2:
         return
     x, y = view.place(s.sun)
-    color = key(SUN, s.sun.elevation)
+    color = s.sun_col()
     alpha = 1 - float(np.clip((s.weather.cloud_cover - 70) / 30, 0, 1)) * 0.85
     halo, _, _ = _disc(5)
     _stamp(img, x, y, halo, mix(_at(img, x, y), color, 0.3), 0.7 * alpha)
@@ -327,16 +345,21 @@ class Light:
 def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
     weather, el = s.weather, s.sun.elevation
     amb_strength = key(AMB, el) * (1 + 0.35 * s.cloudiness)
-    sky_light = mix(key(ZENITH, el), key(HORIZ, el), 0.35)
+    sky_light = mix(s.zenith(), s.horiz(), 0.35)
     sky_light = sky_light / max(1e-3, float(sky_light.max())) * amb_strength
     sky_light = mix(sky_light, np.full(3, float(lum(sky_light)), np.float32), 0.6 * s.cloudiness)
+    # by day shade also gets light bounced off the warm ground and walls, not just the blue
+    # sky; without it greens go black and every shadow cold blue (wintry). More in summer.
+    day = float(np.clip((el - 4) / 14, 0, 1))
+    bounce = day * (0.35 + 0.2 * s.summer)
+    sky_light = mix(sky_light, np.full(3, float(sky_light.mean()), np.float32) * np.array([1.08, 1.0, 0.9], np.float32), bounce)
     if weather.rain or weather.snow:
         sky_light = sky_light * (0.9 - 0.12 * weather.intensity)
     sun_vis = float(np.clip((el + 1) / 6, 0, 1)) * (1 - 0.8 * s.cloudiness)
     # distance fades toward the sky a little above the horizon band: lavender at dusk, not
     # the orange of the band itself
     haze_col = sky[max(0, horizon - 45)].copy()
-    return Light(s, sky, haze_col, horizon, View.light_dir(s.sun), key(SUN, el), sun_vis, sky_light)
+    return Light(s, sky, haze_col, horizon, View.light_dir(s.sun), s.sun_col(), sun_vis, sky_light)
 
 
 def shade(c: Canvas, L: Light):
@@ -591,7 +614,7 @@ def light_rays(img, c: Canvas, view: View, s: Sky):
     fade = np.clip(1 - along / (w * 0.8), 0, 1) * (along > 0)
     strength = 0.18 * (1 - s.cloudiness) * min(1, (s.weather.cloud_cover - 15) / 30)
     a = bands * fade * strength * (c.depth > 0.1) * (checker((h, w)) < 0.5)
-    return 1 - (1 - img) * (1 - key(SUN, el) * a[..., None])
+    return 1 - (1 - img) * (1 - s.sun_col() * a[..., None])
 
 
 def precip(out, s: Sky, when, seed):

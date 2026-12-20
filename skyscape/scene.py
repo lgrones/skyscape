@@ -38,6 +38,7 @@ WARM = (255, 212, 140)
 FLAT = (255, 172, 96)  # an apartment's lit window: orange, as in the painting
 COOL = (206, 224, 255)
 LEAVES = [(58, 104, 66), (48, 90, 60), (74, 118, 70), (62, 98, 74)]
+SUMMER_LEAVES = [(78, 132, 62), (64, 118, 56), (96, 146, 68), (72, 124, 64)]  # fresh, a touch yellow
 EVERGREEN = [(46, 84, 66), (38, 72, 58), (56, 92, 70)]
 DARK_LEAVES = [(34, 60, 52), (40, 70, 56), (30, 52, 48)]
 
@@ -51,6 +52,8 @@ def season_leaves(month: int):
         return [(178, 70, 48), (196, 96, 54), (150, 60, 46)]
     if month in (12, 1, 2):
         return None  # bare
+    if month in (6, 7, 8):
+        return SUMMER_LEAVES
     return LEAVES
 
 
@@ -620,7 +623,8 @@ class Lookout:
         while x < self.w + 20:
             width = rng.uniform(40, 76)  # broad, low crowns: about twice as wide as tall
             crown = rng.uniform(13, 24)  # how far the crown stands over the railing
-            pal = EVERGREEN if (leaves is None or rng.random() < 0.6) else [scale(v, 0.8) for v in leaves]
+            evergreen = 0.25 if self.month in (5, 6, 7, 8, 9) else 0.6  # summer: mostly leafy
+            pal = EVERGREEN if (leaves is None or rng.random() < evergreen) else [scale(v, 0.8) for v in leaves]
             self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, rng)
             # sometimes a second crown right beside it, so trees group; else a gap
             x += width * (rng.uniform(0.45, 0.75) if rng.random() < 0.3 else 1) + (
@@ -652,7 +656,7 @@ class Lookout:
             x = cx + rng.uniform(-1, 1) * half * 0.95
             y = rng.uniform(outline(x), bottom)
             cells.append((y, x))
-        for y, x in sorted(cells, reverse=True):  # bottom first: upper clusters sit in front
+        for y, x in sorted(cells):  # top first: each lower cluster in front, so every clump shows its lit top
             r = rng.uniform(2.4, 4.2)
             depth = (y - outline(x)) / max(1.0, bottom - outline(x))  # 0 on the outline .. 1 deep
             light = (1 - depth) * 0.8 + (cx - x) / half * 0.25 + rng.uniform(-0.15, 0.15)
