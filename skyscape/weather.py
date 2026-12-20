@@ -23,6 +23,9 @@ class Weather:
     wind_speed: float = 5  # km/h
     wind_direction: float = 270  # deg, where it blows from
     visibility: float = 30000  # m: hazy days fade the distance, clear ones show Fuji sharp
+    cape: float = 0  # J/kg: how unstable the air is; high on summer afternoons, thunderheads
+    humidity: float = 60  # %
+    dew_point: float = 0  # deg C: near the temperature on a misty morning
 
     @property
     def rain(self) -> bool:
@@ -68,6 +71,8 @@ PRESETS = {
     "showers": Weather(cloud_cover=60, code=80, precipitation=0.3, temperature=18),  # rain in sunshine
     "thin": Weather(cloud_cover=40, code=2),  # thin high cloud
     "breezy": Weather(cloud_cover=25, code=1, wind_speed=22, temperature=20),
+    "thunderheads": Weather(cloud_cover=40, code=2, cape=1800, temperature=31, humidity=55, dew_point=20),
+    "misty": Weather(cloud_cover=5, code=0, temperature=8, humidity=97, dew_point=7.6, wind_speed=3, visibility=4000),
 }
 
 
@@ -120,7 +125,7 @@ def current(lat: float, lon: float) -> Weather:
         cached = None
 
     fields = ("temperature_2m,weather_code,cloud_cover,precipitation,snow_depth,wind_speed_10m,"
-              "wind_direction_10m,visibility")
+              "wind_direction_10m,visibility,cape,relative_humidity_2m,dew_point_2m")
     query = urllib.parse.urlencode({"latitude": lat, "longitude": lon, "current": fields})
     try:
         cur = _get_json(f"https://api.open-meteo.com/v1/forecast?{query}")["current"]
@@ -138,6 +143,9 @@ def current(lat: float, lon: float) -> Weather:
         wind_speed=cur.get("wind_speed_10m") or 0,
         wind_direction=cur.get("wind_direction_10m") or 0,
         visibility=cur.get("visibility") or 30000,
+        cape=cur.get("cape") or 0,
+        humidity=cur.get("relative_humidity_2m") or 60,
+        dew_point=cur.get("dew_point_2m") if cur.get("dew_point_2m") is not None else -20,
     )
     CACHE.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"fetched": time.time(), "weather": asdict(weather)}))

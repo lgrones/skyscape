@@ -74,6 +74,8 @@ SCENES = [
     ("laundry-day", "05-16T11:00", "clear"),  # a sunny Saturday: futons and washing out
     ("koinobori", "05-03T13:00", "breezy"),  # carp streamers flying for Children's Day
     ("iss", "12-20T22:00", "clear"),  # jumps to the next real visible pass of the ISS
+    ("thunderheads", "07-28T16:30", "thunderheads"),  # cumulonimbus on a hot afternoon
+    ("misty-morning", "10-12T07:45", "misty"),  # mist lying between the rows of the city
     ("tanabata", "07-05T15:00", "breezy"),  # bamboo with wish slips
     ("christmas", "12-24T21:00", "clear"),  # the tower and houses in Christmas lights
     ("pink-ribbon", "10-01T21:00", "clear"),  # the tower lit pink

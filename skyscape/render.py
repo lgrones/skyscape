@@ -206,6 +206,41 @@ def _at(img, x, y):
     return img[int(np.clip(y, 0, img.shape[0] - 1)), int(np.clip(x, 0, img.shape[1] - 1))]
 
 
+def morning_mist(out, c, s, scene):
+    """A humid, still morning with the air near its dew point: soft bands of mist lie
+    between the rows of the city, dithered at their edges, thinning as the sun climbs."""
+    w = s.weather
+    spread = w.temperature - w.dew_point
+    if not (w.humidity >= 90 and spread <= 2.5 and 4 <= s.hour < 11 and w.wind_speed < 14 and not w.rain):
+        return
+    el = s.sun.elevation
+    m = float(np.clip((w.humidity - 88) / 9, 0, 1)) * float(np.clip(1 - (el + 2) / 18, 0, 1))
+    if m <= 0.02:
+        return
+    mist = np.clip(L_mist_colour(out, scene), 0, 1)
+    h, wd = out.shape[:2]
+    chk = (np.add.outer(np.arange(h), np.arange(wd)) % 2).astype(bool)
+    for r in range(1, scene.rows - 2):
+        y0 = int(scene.row_base(r)) - 2
+        th = 2 + r  # thicker the nearer
+        for k in range(-1, th + 1):
+            y = y0 - k
+            if not 0 <= y < h:
+                continue
+            edge = k in (-1, th)
+            a = m * (0.55 if not edge else 0.3)
+            row = (c.depth[y] > 0.35) & (c.tag[y] != SKY)
+            if edge:
+                row &= chk[y]
+            out[y, row] = mix(out[y, row], mist, a)
+
+
+def L_mist_colour(out, scene):
+    """Mist takes the light of the sky just above the horizon, a little paler."""
+    sky_row = out[max(0, scene.horizon - 8)].mean(0)
+    return mix(sky_row, np.array([0.92, 0.93, 0.95], np.float32), 0.35)
+
+
 def sky_directions(view, h, w):
     """Azimuth and elevation (degrees) of every pixel: the inverse of View.place."""
     xs = np.arange(w, dtype=np.float32)[None, :] + 0.5
@@ -413,7 +448,43 @@ def draw_clouds(c: Canvas, view: View, s: Sky, when: datetime, seed):
             rng.bit_generator.state = state
             for px, py, rx, ry, ragged in puffs:
                 c.blob(px + shift, py, rx, ry, (255, 255, 255), rng, ragged=ragged, flat_below=base)
+    thunderheads(c, view, s, when, seed, drift)
     c.t = SKY
+
+
+def thunderheads(c: Canvas, view: View, s: Sky, when: datetime, seed, drift):
+    """Unstable air on a summer afternoon: one or two cumulonimbus far off on the horizon,
+    a tall stack of puffs with a wide flat anvil on top. Their own random stream, so the
+    other clouds stay where they are."""
+    w = s.weather
+    if w.cape < 800 or not (11 <= when.hour <= 20) or w.cloud_cover < 15 or w.cloud_cover > 92 or w.fog:
+        return
+    rng = np.random.default_rng([seed, when.year, when.timetuple().tm_yday, 77])
+    span = c.w
+    c.z, c.t = 1.0, CLOUD
+    for _ in range(1 + int(w.cape > 1500)):
+        cx = (rng.uniform(0, span) + drift * 0.3) % span
+        base = view.horizon * 0.86
+        top = view.horizon * rng.uniform(0.12, 0.22)
+        width = rng.uniform(50, 76)
+        lean = 1 if rng.random() < 0.5 else -1  # which way the anvil spreads
+        puffs = []
+        y = base
+        while y > top + 6:  # the tower: lumpy and broad at the base, narrowing as it climbs
+            u = (base - y) / (base - top)
+            r = width * (0.36 - 0.14 * u) * rng.uniform(0.85, 1.15)
+            for _ in range(4):
+                puffs.append((cx + rng.uniform(-0.32, 0.32) * width * (1 - 0.45 * u), y - r * 0.5, r, r * 0.85))
+            y -= r * 0.65
+        for k in range(22):  # the anvil: flat, about three times the tower's width, overhanging downwind
+            u = k / 21
+            ax = cx + lean * (u - 0.3) * width * 2.9
+            puffs.append((ax, top + 2 + rng.uniform(-1, 1.5), width * 0.27, width * 0.085))
+        state = rng.bit_generator.state
+        for shift in (-span, 0, span):
+            rng.bit_generator.state = state
+            for px, py, rx, ry in puffs:
+                c.blob(px + shift, py, rx, ry, (255, 255, 255), rng, ragged=0.3, flat_below=base)
 
 
 def shade_clouds(c: Canvas, s: Sky) -> np.ndarray:
@@ -727,6 +798,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)
     diamond_fuji(out, view, s, scene)
+    morning_mist(out, c, s, scene)
     if weather.snow_depth > 0.005:  # snow overhangs the near eaves: a lip instead of the dark eave line
         for x0, x1, y, _, z in scene.eaves:
             for x in range(max(0, int(x0)), min(width, int(x1))):
