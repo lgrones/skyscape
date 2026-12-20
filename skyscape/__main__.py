@@ -73,6 +73,10 @@ SCENES = [
     ("moon-halo", "01-02T22:00", "thin"),  # thin cloud, bright moon
     ("laundry-day", "05-16T11:00", "clear"),  # a sunny Saturday: futons and washing out
     ("koinobori", "05-03T13:00", "breezy"),  # carp streamers flying for Children's Day
+    ("tanabata", "07-05T15:00", "breezy"),  # bamboo with wish slips
+    ("christmas", "12-24T21:00", "clear"),  # the tower and houses in Christmas lights
+    ("pink-ribbon", "10-01T21:00", "clear"),  # the tower lit pink
+    ("summer-night", "08-20T22:00", "clear"),  # the tower's white summer light, fireflies off by then
 ]
 
 

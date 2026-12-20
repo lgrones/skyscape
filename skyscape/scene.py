@@ -127,6 +127,7 @@ class Lookout:
         self.laundry = 0.0  # share of balconies airing laundry or futons (set from the weather)
         self.konbini = None  # (x0, x1) of the convenience store in the front row
         self.koinobori = []  # pole tops (x, y) for the live layer's carp streamers
+        self.doors = []  # (x, width, top, base) of the front houses' doors, for New Year decorations
         self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
 
     def rng(self, salt: int):
@@ -168,6 +169,7 @@ class Lookout:
         self.landmarks(c)
         self.city(c)
         self.airing()
+        self.decorations(c)
         self.treeline(c)
         self.foreground(c)
 
@@ -346,6 +348,12 @@ class Lookout:
         # at night the floodlights ("Landmark Light") turn the steel warm orange, the white
         # bands pale gold; a steady lamp (rand 0.5: on after dark, never flickers)
         night = {red: (255, 132, 58), white: (255, 204, 140), core: (214, 96, 40)}
+        md = (self.when.month, self.when.day)
+        if (7, 7) <= md <= (10, 1) and md not in ((10, 1),):  # the summer landmark light: white
+            night = {red: (255, 244, 226), white: (255, 255, 248), core: (214, 208, 196)}
+        if (10, 1) <= md <= (10, 3):  # Pink Ribbon
+            night = {red: (255, 120, 176), white: (255, 196, 222), core: (214, 84, 140)}
+        xmas = self.when.month == 12 and self.when.day <= 25  # white, red and green lights blinking
         rows = self.TOKYO_TOWER
         top = base - len(rows)
         first_r = next(i for i, (_, p) in enumerate(rows) if p == "R")
@@ -368,7 +376,12 @@ class Lookout:
                 # an open lattice catches light from above: faces tilt up a little
                 side = (0.45 if x > cx else -0.45) if half > 0 and d == half else 0.0
                 n = norm((side, -0.45, 0.85))
-                c.px(x, y, col, normal=n, kind=LAMP, rand=0.5, ecol=night[col])
+                if xmas and ((x * 2654435761 + y * 40503) >> 7) % 6 == 0:  # scattered, no stripes
+                    blink = ((255, 70, 60), (90, 230, 110))[(x + y) % 2]
+                    c.px(x, y, col, normal=n, kind=SIGN, rand=((x * 13 + y * 7) % 40) / 100, ecol=blink)
+                else:
+                    glow = (236, 240, 255) if xmas else night[col]
+                    c.px(x, y, col, normal=n, kind=LAMP, rand=0.5, ecol=glow)
                 if last:  # the legs run on down behind the roofs
                     c.rect(x, y + 1, x + 1, self.horizon + 2, col, normal=n, kind=LAMP, rand=0.5, ecol=night[col])
         c.px(cx, top - 1, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
@@ -640,6 +653,8 @@ class Lookout:
             if f == floors - 1:  # door in a free slot on the ground floor
                 dx = inside(fx0 + 1 + (order[-1] + 0.5) * slot_w - smw / 2, smw)
                 c.rect(dx, base - round(2.2 * s), dx + smw, base, scale(wall, 0.55))
+                if base >= self.path_y(0) - 3:
+                    self.doors.append((dx, smw, int(base - round(2.2 * s)), int(base)))
             if balcony and f == 0:  # upper-floor balcony: a rail with posts across the front
                 by = int(top + fh) - 1
                 bx0, bx1 = int(x + bw * 0.12), int(x + bw * 0.62)
@@ -746,6 +761,43 @@ class Lookout:
         self.train = (tc, deck - 1 - height, z)
 
     # -- near -----------------------------------------------------------------
+
+    def decorations(self, c: Canvas):
+        """The calendar at the front houses: Tanabata bamboo with wish slips (1-7 July, on
+        the leaves layer so it sways), Christmas lights along the eaves (December to the
+        25th, blinking after dark), and kadomatsu by the doors at New Year."""
+        md = (self.when.month, self.when.day)
+        rng = self.rng(37)
+        if (7, 1) <= md <= (7, 7) and self.leaves is not None:
+            lc = self.leaves
+            lc.t, lc.z = SOLID, 0.29
+            slips = [(220, 70, 70), (240, 200, 70), (80, 130, 220), (230, 150, 190), (240, 240, 232), (110, 190, 120)]
+            for x0, x1, y, _, _ in self.eaves[::3][:4]:
+                bx = int(x1) + 1
+                for k in range(16):  # the stalk, leaning a little
+                    lc.px(bx + k // 8, y - 12 + k, (96, 140, 70))
+                for k in range(10):  # leaf sprays and slips along the top
+                    lx, ly = bx - 3 + int(rng.integers(0, 8)), y - 13 + int(rng.integers(0, 8))
+                    lc.px(lx, ly, (110, 160, 80))
+                    if k % 2 == 0:
+                        col = slips[int(rng.integers(len(slips)))]
+                        lc.rect(lx, ly + 1, lx + 1, ly + 3, col)
+            lc.t = SOLID
+        if self.when.month == 12 and self.when.day <= 25:
+            c.t = SOLID
+            colours = [(255, 80, 70), (255, 210, 80), (90, 220, 120), (90, 150, 255)]
+            for x0, x1, y, _, z in self.eaves[1::2]:
+                c.z = z - 0.001
+                for x in range(int(x0) + 1, int(x1) - 1, 2):
+                    col = colours[(x // 2) % len(colours)]
+                    c.px(x, y, scale(col, 0.5), kind=SIGN, rand=((x * 37) % 45) / 100, ecol=col)
+        if md >= (12, 29) or md <= (1, 7):
+            for dx, w, top, base in self.doors[::2]:
+                for side in (int(dx) - 3, int(dx + w) + 1):  # kadomatsu: three bamboo stalks in pine
+                    c.rect(side, base - 5, side + 2, base, (80, 140, 70))
+                    c.px(side, base - 6, (110, 170, 90))
+                    c.rect(side - 1, base - 2, side + 3, base, (56, 100, 60))
+                c.rect(int(dx) - 1, top - 1, int(dx + w) + 1, top, (236, 226, 190))  # shimenawa
 
     def airing(self):
         """Laundry and futons on the front houses' balconies on a dry, bright day (more at
