@@ -682,27 +682,42 @@ class Lookout:
         self.wires(c, anchors)
 
     def corner_house(self, c: Canvas):
-        """The end of a house cut by the left edge: wall, eave, balcony, a lit window."""
-        h = self.h
-        wall, roof = (214, 206, 214), (70, 72, 88)
+        """The end of a house cut by the left edge, measured off the concept painting (960
+        px coordinates): a 12 px wall, a heavy tiled roof sloping out to an eave at x 20,
+        a balcony sticking out to x 19, a drain pipe, two small windows. Backlit at dusk,
+        so its wall is a mid tone, not pale."""
+        k = self.h / 180
+        Y = lambda v: int(round(v * k))
+        wall, roof = (150, 140, 152), (58, 54, 82)
         c.z, c.t = 0.05, SOLID
-        right_edge, top, bottom = 22, int(h * 0.36), self.path_y(0)
-        c.rect(0, top, right_edge, bottom, wall)
-        c.rect(right_edge - 3, top, right_edge, bottom, wall, normal=side_normal(True))
-        c.poly([(0, top - 10), (right_edge + 6, top + 1), (right_edge + 6, top + 3), (0, top - 7)], roof,
-               normal=norm((0.3, -0.7, 0.6)))  # eave reaching out over the wall
-        c.rect(0, top + 3, right_edge + 4, top + 4, scale(roof, 0.7))
-        c.rect(3, top + 8, 13, top + 22, scale(wall, 0.55), kind=WINDOW, rand=0.02, ecol=WARM)  # upper window
-        c.rect(2, top + 7, 14, top + 8, scale(wall, 0.8))
-        bal = int(h * 0.6)
-        c.rect(0, bal, right_edge + 5, bal + 2, (170, 166, 176), normal=UP)  # balcony slab
-        c.rect(0, bal - 8, right_edge + 5, bal - 7, (60, 58, 70))  # balcony rail
-        for bx in range(1, right_edge + 5, 3):
-            c.rect(bx, bal - 7, bx + 1, bal, (60, 58, 70))
-        c.rect(2, bal + 6, 14, bal + 22, scale(wall, 0.55), kind=WINDOW, rand=0.3, ecol=WARM)  # lower window
-        c.rect(right_edge - 2, top + 4, right_edge - 1, bottom, (150, 146, 156))  # drain pipe
-        c.rect(14, bal + 26, 21, bal + 31, (200, 200, 204))  # AC unit
-        c.rect(15, bal + 27, 20, bal + 30, (150, 150, 156))
+        body, eave = 12, 21
+        bottom = int(self.path_y(0)) + 1
+        c.rect(0, Y(85), body, bottom, wall, occ=0.85)
+        c.rect(body - 2, Y(85), body, bottom, wall, normal=side_normal(True), occ=0.85)
+        # roof: a heavy mass from y 72 at the edge down to the eave, tiles in faint rows
+        c.poly([(0, Y(72)), (eave, Y(84)), (eave, Y(86)), (0, Y(86))], roof, normal=norm((0.35, -0.75, 0.55)))
+        for ty in range(Y(75), Y(85), 3):  # tile rows, only inside the roof's outline
+            for x in range(eave):
+                y = ty + round(x / eave)
+                if y > Y(72) + (Y(84) - Y(72)) * x / eave + 1:
+                    c.px(x, y, scale(roof, 0.82), normal=norm((0.35, -0.75, 0.55)))
+        c.poly([(0, Y(72)), (eave, Y(84)), (eave, Y(85)), (0, Y(73))], scale(roof, 1.25), normal=UP)  # lit edge
+        c.rect(0, Y(86), eave, Y(87), scale(roof, 0.6))  # gutter
+        c.rect(0, Y(87), body, Y(89), scale(wall, 0.6), occ=0.6)  # shadow under the eave
+        # upper floor: a tall window cut by the edge, dark glass (only the one below is lit)
+        c.rect(0, Y(91), 3, Y(103), scale(wall, 0.45))
+        c.rect(3, Y(91), 4, Y(103), scale(wall, 0.75))
+        # balcony sticking out past the wall
+        c.rect(0, Y(104), eave - 2, Y(105), (52, 50, 64))  # rail
+        for bx in range(0, eave - 2, 2):
+            c.rect(bx, Y(105), bx + 1, Y(113), (60, 58, 72))
+        c.rect(0, Y(113), eave - 2, Y(116), (120, 116, 128), normal=UP)  # slab
+        c.rect(0, Y(115), eave - 2, Y(116), (64, 60, 74))
+        c.rect(0, Y(122), body, Y(124), scale(wall, 0.7))  # floor band
+        # ground floor: a small warm window cut by the edge
+        c.rect(1, Y(135), 5, Y(145), scale(wall, 0.5), kind=WINDOW, rand=0.05, ecol=FLAT)
+        c.rect(0, Y(134), 6, Y(135), scale(wall, 0.8))
+        c.rect(body - 1, Y(86), body, bottom, (112, 108, 120))  # drain pipe
 
     def ground_shadow(self, c: Canvas):
         """Behind the lower half of the fence the bottoms of houses and trees sit in deep
