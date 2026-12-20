@@ -339,10 +339,13 @@ class Lookout:
         rng = self.rng(2)
         leaves = season_leaves(self.month) or [(84, 92, 80)]
         rail_row = 5
-        c.z, c.t = 0.7, SOLID  # streets and gardens showing between the houses
-        c.rect(0, self.horizon + 3, self.w, self.path_y(0), (88, 84, 92), normal=norm((0, -0.6, 0.8)), occ=0.75)
+        # seen from this high up there's no street: buildings stand edge to edge, and each
+        # reaches up behind the roofs of the row in front. A dark underlay for any sliver.
+        c.z, c.t = 0.7, SOLID
+        c.rect(0, self.horizon + 3, self.w, self.path_y(0), (58, 54, 68), normal=norm((0, -0.6, 0.8)), occ=0.5)
         for r in range(self.rows):
             base = self.row_base(r)
+            reach = base - (self.row_base(r - 1) if r else self.horizon) + 2  # px a building must rise
             s = self.row_scale(r)
             c.z = lerp(0.85, 0.3, (r / (self.rows - 1)) ** 0.8)
             x = -int(rng.integers(0, int(8 * s) + 2))
@@ -354,16 +357,18 @@ class Lookout:
                     # the field, as in the concept painting: apartment blocks of very mixed
                     # heights, past the railway too; never over the ridge or Fuji
                     bw = int(rng.uniform(5, 12) * max(s, 0.45) * 1.6) + 3
-                    floors = int(rng.integers(1, 5)) + (int(rng.integers(0, 5)) if d > 0.1 or rng.random() < 0.2 else 0)
+                    # at least tall enough to hide the street, then the mix of heights on top
+                    floors = math.ceil(reach / max(2, round(2.2 * s))) + int(rng.integers(0, 4)) + (
+                        int(rng.integers(0, 5)) if d > 0.1 or rng.random() < 0.2 else 0)
                     under_fuji = abs(x - self.w * 0.81) < self.screen * 0.3
                     under_tower = abs(x + bw / 2 - self.w * 0.475) < bw / 2 + 9
                     cap = self.horizon - (2 if under_fuji or under_tower else 6)
                     self.apartment(c, x, base, bw, floors, s, rng, cap)
                 elif s >= 1.15:
-                    self.house(c, x, base, bw, bh, s, rng)
+                    self.house(c, x, base, bw, max(bh, reach + int(rng.integers(0, round(2 * s) + 1))), s, rng)
                 else:
                     self.building(c, x, base, bw, bh, s, rng, warm=d < 0.3)
-                x += bw + int(rng.integers(0, 2 + int(s * 2))) + (int(rng.integers(1, 4 + int(s * 2))) if s >= 1.15 else 0)
+                x += bw - (1 if rng.random() < 0.3 else 0)  # edge to edge, now and then overlapping
             c.t = FOLIAGE  # garden trees between the houses
             for _ in range(int(self.w / 45)):
                 tx, rr = rng.uniform(0, self.w), 1.5 + 2.2 * s
@@ -465,8 +470,7 @@ class Lookout:
         """A near two-storey house: hip roof with an eave, window pairs, a door."""
         wall = HOUSE_WALLS[rng.integers(len(HOUSE_WALLS))]
         roof = HOUSE_ROOFS[rng.integers(len(HOUSE_ROOFS))]
-        if rng.random() < 0.3:
-            bh = int(bh * 0.62)  # single storey
+        # (always two storeys: a bungalow would leave a gap down to the street)
         top = base - bh
         right = x + bw / 2 < self.w / 2
         c.rect(x, top, x + bw, base, wall)
@@ -488,7 +492,7 @@ class Lookout:
                     c.rect(wx, base - wh - 1, wx + ww, base, scale(wall, 0.55))
                     continue
                 c.rect(wx - 1, wy - 1, wx + ww + 1, wy + wh + 1, scale(wall, 0.8))  # frame
-                lit = FLAT if rng.random() < 0.85 else COOL
+                lit = FLAT if rng.random() < 0.95 else COOL
                 c.rect(wx, wy, wx + ww, wy + wh, scale(wall, 0.6), kind=WINDOW, rand=rng.random(), ecol=lit)
                 if ww >= 3:  # a frame bar down the middle: two panes, not a glowing blob
                     c.rect(wx + ww // 2, wy, wx + ww // 2 + 1, wy + wh, scale(wall, 0.8))
@@ -579,8 +583,8 @@ class Lookout:
         rail, bottom = self.rail_y(0), self.path_y(0)
         x = rng.uniform(-10, 30)
         while x < self.w + 20:
-            width = rng.uniform(26, 58)  # broadleaf crowns: wider than tall
-            crown = rng.uniform(12, 24)  # how far the crown stands over the railing
+            width = rng.uniform(40, 76)  # broad, low crowns: about twice as wide as tall
+            crown = rng.uniform(13, 24)  # how far the crown stands over the railing
             pal = EVERGREEN if (leaves is None or rng.random() < 0.6) else [scale(v, 0.8) for v in leaves]
             self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, rng)
             # sometimes a second crown right beside it, so trees group; else a gap
@@ -589,23 +593,23 @@ class Lookout:
         lc.t = SOLID
 
     def tree_crown(self, lc: Canvas, cx, top, width, bottom, pal, rng):
-        """One crown: a dark mass low inside it, then big leaf clumps along a flattened
-        dome from the sides up, so the upper ones sit in front and their lit tops make the
-        bumpy outline."""
+        """One crown, as in the painting: a smoothed triangle, a rounded peak in the middle
+        and flanks falling to the fence, built from leaf clumps that grow toward the
+        flanks; a dark mass low inside, the clumps nearer the top a step lighter."""
         half = width / 2
-        dark = scale(DARK_LEAVES[rng.integers(3)], 0.85)
         height = bottom - top
-        lc.blob(cx, top + height * 0.62, half * 0.9, height * 0.42, dark, rng, ragged=0.5, occ=0.55)
-        n = int(rng.integers(7, 12))
+        dark = scale(DARK_LEAVES[rng.integers(3)], 0.85)
+        lc.blob(cx, top + height * 0.7, half * 0.95, height * 0.34, dark, rng, ragged=0.3, occ=0.55)
+        span = height * 0.55  # the flanks drop this far from the peak to the crown's edge
+        n = int(rng.integers(9, 14))
         for k in range(n):
-            t = k / max(1, n - 1)  # 0 low at the sides .. 1 on top
-            side = rng.uniform(-1, 1) * (1 - 0.55 * t)
+            t = k / max(1, n - 1)  # 0 low on the flanks .. 1 at the peak
+            side = rng.uniform(-1, 1) * (1 - t) ** 0.8
             lx = cx + side * half * 0.85
-            ly = top + abs(side) ** 1.6 * height * 0.35 + (1 - t) * rng.uniform(2, 6)
-            r = min(14.0, rng.uniform(0.26, 0.4) * width * (0.75 + 0.35 * t))
-            col = scale(pal[rng.integers(len(pal))], 0.82 + 0.14 * t)  # the top a step lighter
-            lc.blob(lx, ly + r * 0.75, r, r * rng.uniform(0.7, 0.85), col, rng, ragged=0.3,
-                    occ=rng.uniform(0.8, 0.98))
+            r = min(14.0, width * (0.1 + 0.08 * abs(side)) * rng.uniform(0.9, 1.15))
+            ly = top + abs(side) * span + r * 0.7
+            col = scale(pal[rng.integers(len(pal))], 0.82 + 0.14 * t)
+            lc.blob(lx, ly, r, r * rng.uniform(0.75, 0.9), col, rng, ragged=0.3, occ=rng.uniform(0.8, 0.98))
 
     def foreground(self, c: Canvas):
         rng = self.rng(4)
