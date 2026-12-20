@@ -100,7 +100,7 @@ class Lookout:
         self.when = when
         self.month = when.month
         self.when = when
-        self.eaves = []  # (x0, x1, y, size) under the near roofs, where icicles hang in a freeze
+        self.eaves = []  # (x0, x1, y, size, depth) under the near roofs, where icicles hang in a freeze
         self.seed = seed
         self.screen = screen
         self.screens = max(1, round(width / screen))
@@ -607,7 +607,7 @@ class Lookout:
                    roof, normal=norm((0, -0.75, 0.55)))
         c.rect(x - eave, top, x + bw + eave, top + 1, scale(roof, 0.7))  # eave shadow line
         if base >= self.path_y(0) - 3:  # the front row: close enough to show icicles
-            self.eaves.append((x - eave, x + bw + eave, int(top + 1), 1.0))
+            self.eaves.append((x - eave, x + bw + eave, int(top + 1), 1.0, c.z))
         for tx in range(int(x + 1), int(x + bw), 3):  # tile rows, faint, inside the roof's outline
             y0 = math.ceil(float(np.interp(tx + 0.5, *edge))) + 1
             if y0 < top:
@@ -885,7 +885,7 @@ class Lookout:
                     c.px(x, y, scale(roof, 0.82), normal=norm((0.35, -0.75, 0.55)))
         c.poly([(0, roof_top(0)), (eave, Y(84)), (eave, Y(85)), (0, roof_top(0) + 1)], scale(roof, 1.25), normal=UP)  # lit edge
         c.rect(0, Y(86), eave, Y(87), scale(roof, 0.6))  # gutter
-        self.eaves.append((0, eave, Y(87), 2.0))  # the nearest house: longer icicles
+        self.eaves.append((0, eave, Y(87), 2.0, c.z))  # the nearest house: longer icicles
         c.rect(0, Y(87), body, Y(89), scale(wall, 0.6), occ=0.6)  # shadow under the eave
         # upper floor: a tall window cut by the edge, dark glass (only the one below is lit)
         c.rect(dx - 1, Y(91), dx + 5, Y(103), scale(wall, 0.45))
