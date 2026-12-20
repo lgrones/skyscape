@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 # tags
-SKY, SOLID, FOLIAGE, GLASS, CLOUD, WIRE, GROUND, WATER = range(8)
+SKY, SOLID, FOLIAGE, GLASS, CLOUD, WIRE, GROUND, WATER, PEAK = range(9)  # PEAK: catches alpenglow
 
 # emissive kinds: what decides when a light is on (see render.light_state)
 WINDOW, LAMP, VENDING, SIGN, BEACON = range(1, 6)

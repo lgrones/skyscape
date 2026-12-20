@@ -44,7 +44,7 @@ def source() -> str:
         name = "original"
     if name == "master" and not MASTER.exists():
         return "original"
-    return name if name in SCALES else "original"
+    return name if name in SCALES or name == "procedural" else "original"
 
 
 def set_source(name: str) -> None:
@@ -53,7 +53,7 @@ def set_source(name: str) -> None:
 
 
 def scale() -> int:
-    return SCALES[source()]
+    return SCALES.get(source(), 8)
 
 
 def path() -> Path:

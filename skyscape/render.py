@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from . import astro
-from .canvas import BEACON, CLOUD, GLASS, GROUND, LAMP, SIGN, SKY, VENDING, WATER, WINDOW, Canvas
+from .canvas import BEACON, CLOUD, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, Canvas
 from .scene import Lookout
 from .weather import Weather
 
@@ -30,7 +30,7 @@ HORIZ = [(20, 28, 58), (20, 28, 58), (34, 44, 88), (110, 90, 140), (214, 120, 11
 GLOW = [(0, 0, 0), (0, 0, 0), (24, 10, 24), (130, 56, 64), (236, 116, 64), (255, 146, 66), (255, 184, 110),
         (255, 230, 186), (255, 246, 226), (255, 250, 236)]
 SUN = [(255, 110, 70)] * 5 + [(255, 132, 72), (255, 164, 92), (255, 200, 138), (255, 238, 212), (255, 250, 236)]
-AMB = [0.17, 0.17, 0.22, 0.34, 0.42, 0.48, 0.52, 0.58, 0.62, 0.64]  # sky light strength
+AMB = [0.17, 0.17, 0.22, 0.42, 0.55, 0.58, 0.58, 0.6, 0.62, 0.64]  # sky light strength
 CLOUD_LIT = [(46, 52, 84), (46, 52, 84), (62, 66, 108), (150, 120, 168), (250, 160, 136), (255, 178, 124),
              (255, 206, 160), (255, 232, 204), (255, 255, 255), (255, 255, 255)]
 CLOUD_DARK = [(24, 30, 56), (24, 30, 56), (34, 42, 80), (76, 74, 128), (130, 96, 142), (150, 110, 150),
@@ -329,7 +329,10 @@ def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
     if weather.rain or weather.snow:
         sky_light = sky_light * (0.9 - 0.12 * weather.intensity)
     sun_vis = float(np.clip((el + 1) / 6, 0, 1)) * (1 - 0.8 * s.cloudiness)
-    return Light(s, sky, sky[horizon - 4].copy(), horizon, View.light_dir(s.sun), key(SUN, el), sun_vis, sky_light)
+    # distance fades toward the sky a little above the horizon band: lavender at dusk, not
+    # the orange of the band itself
+    haze_col = sky[max(0, horizon - 45)].copy()
+    return Light(s, sky, haze_col, horizon, View.light_dir(s.sun), key(SUN, el), sun_vis, sky_light)
 
 
 def shade(c: Canvas, L: Light):
@@ -341,7 +344,8 @@ def shade(c: Canvas, L: Light):
     solid = (c.tag != SKY) & (c.tag != CLOUD)
 
     lam = np.clip(np.einsum("hwc,c->hw", n, L.sun_dir), 0, 1) * L.sun_vis * c.sun
-    shadecol = c.occ[..., None] * L.sky_light + steps(lam, 1)[..., None] * L.sun_col * 0.85
+    sunlit = np.where(c.depth > 0.6, np.round(lam), steps(lam, 1))  # far surfaces: flat, no checker
+    shadecol = c.occ[..., None] * L.sky_light + sunlit[..., None] * L.sun_col * 0.85
     if s.moon.elevation > 0 and el < -4:
         mlam = np.clip(np.einsum("hwc,c->hw", n, View.light_dir(s.moon)), 0, 1)
         moon = steps(mlam, 2) * 0.16 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
@@ -394,10 +398,20 @@ def shade(c: Canvas, L: Light):
     # haze toward the horizon colour, stronger in fog and rain
     haze_k = 0.7 + (0.2 if weather.fog else 0) + (0.12 * weather.intensity if (weather.rain or weather.snow) else 0)
     haze = np.clip((c.depth - 0.12) / 0.88, 0, 1) ** (0.7 if weather.fog else 2.4) * haze_k
-    haze = (steps(haze, 5) * solid)[..., None]
+    # far silhouettes take one flat haze level each; the checker between levels is for
+    # near surfaces only, where it reads as texture rather than noise
+    haze = np.where(c.depth > 0.6, np.round(haze * 5) / 5, steps(haze, 5))
+    haze = (haze * solid)[..., None]
     hc = L.haze_col if L.haze_col.shape[0] == c.w else L.haze_col.mean(0)  # sprites take the average
     lit = mix(lit, np.broadcast_to(hc, lit.shape), haze)
     alt = mix(alt, np.broadcast_to(hc, alt.shape), haze)
+
+    # alpenglow: high snow keeps the sun's last light a while after sunset, pink-orange,
+    # bright enough to cut through the haze
+    glow = max(0.0, 1 - abs(el + 2) / 5) * (1 - 0.8 * s.cloudiness)
+    if glow > 0:
+        peak = c.tag == PEAK
+        lit[peak] = mix(lit[peak], c.alb[peak] * np.array([1.0, 0.8, 0.74], np.float32), 0.85 * glow)
     return lit, emit, on, alt
 
 

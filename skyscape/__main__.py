@@ -6,7 +6,7 @@
   skyscape on | off | status                                  enable, or disable and restore the old wallpaper
   skyscape debug [next | prev | NAME | list | off]            pin a test scene on the screens (default: next);
                                                               the daemon pauses until `skyscape debug off`
-  skyscape art [original | master | init | edit | check]      which painting is on screen; init makes
+  skyscape art [procedural|original|master|init|edit|check]  which scene is on screen; init makes
                                                               art/master.png, edit opens it in Aseprite
                                                               (and shows it, live on every save),
                                                               check marks lone pixels in art/check.png
@@ -32,11 +32,14 @@ from .render import composite, precip, render_layers, sky_state, to_image
 
 # The painted panorama in art/ is the scene when present (SKYSCAPE_PROCEDURAL=1 forces the
 # procedural one, drawn at 8x). The painting's scale depends on `skyscape art`.
-USE_ART = artwork.available() and not os.environ.get("SKYSCAPE_PROCEDURAL")
+def use_art() -> bool:
+    """The painting is the scene unless `skyscape art procedural` (or SKYSCAPE_PROCEDURAL=1)."""
+    return artwork.available() and artwork.source() != "procedural" and not os.environ.get("SKYSCAPE_PROCEDURAL")
+
 
 
 def scale() -> int:
-    return artwork.scale() if USE_ART else 8
+    return artwork.scale() if use_art() else 8
 
 INTERVAL_MIN = 10
 
@@ -51,6 +54,7 @@ SCENES = [
     ("fog-morning", "11-05T08:30", "fog"),
     ("winter-noon", "12-20T12:30", "cloudy"),
     ("winter-sunset", "12-20T16:30", "fair"),
+    ("concept", "12-20T16:42", "clear"),  # the sun where GPT's concept painting has it
     ("dusk", "12-20T16:55", "clear"),
     ("rainy-evening", "12-20T17:00", "rain"),
     ("night", "12-20T22:00", "clear"),
@@ -86,7 +90,7 @@ def panorama(args, layout):
     when = parse_when(args.at)
     width = layout.width // scale()
     height = layout.height // scale()
-    if USE_ART:
+    if use_art():
         layers = artwork.render_layers(width, height)
         flat = composite(layers)
     else:
@@ -193,12 +197,12 @@ def art(args):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print(f"editing {artwork.MASTER_ASE}; every save shows on the screens. "
               "`skyscape art original` shows GPT's painting again")
-    elif what in artwork.SCALES:
+    elif what in artwork.SCALES or what == "procedural":
         if what == "master" and not artwork.MASTER.exists():
             raise SystemExit("no art/master.png yet; run `skyscape art init`")
         artwork.set_source(what)
         show(args, wall.Layout.detect(scale()))
-        print(f"showing the {what} painting")
+        print("showing the procedural scene" if what == "procedural" else f"showing the {what} painting")
     elif what == "status":
         print(artwork.source())
     else:
@@ -235,14 +239,14 @@ class LiveLayer:
 def daemon(args):
     with wall.single_instance():
         last = None
-        art_seen = artwork.stamp() if USE_ART else None
+        art_seen = artwork.stamp()
         layer = LiveLayer()
         while True:
             layer.tick(wall.enabled())
             now = datetime.now()
             slot = (now.date(), now.hour, now.minute // INTERVAL_MIN)
             due = not wall.debug_scene() and slot != last
-            if USE_ART:
+            if use_art():
                 # a saved edit of the painting shows up within a couple of seconds
                 try:
                     artwork.export_master()

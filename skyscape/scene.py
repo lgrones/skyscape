@@ -14,7 +14,7 @@ from datetime import datetime
 import numpy as np
 
 from .canvas import (
-    BEACON, FOLIAGE, FRONT, GLASS, GROUND, LAMP, SIGN, SOLID, UP, VENDING, WATER, WINDOW, WIRE, Canvas, norm,
+    BEACON, FOLIAGE, FRONT, GLASS, GROUND, LAMP, PEAK, SIGN, SOLID, UP, VENDING, WATER, WINDOW, WIRE, Canvas, norm,
 )
 
 EYE = 4.2  # meters: the viewer's eye above the path, which sets the scale of everything on it
@@ -123,94 +123,96 @@ class Lookout:
 
     # -- far ----------------------------------------------------------------
 
+    # far hills: (centre as a share of the width, half width px, height px), after the concept
+    RIDGE_HUMPS = ((0.075, 22, 3.0), (0.19, 30, 4.0), (0.37, 32, 1.5), (0.58, 34, 5.0), (0.97, 26, 2.0))
+
     def hills(self, c: Canvas):
+        """Two low ridges along the horizon: a far, paler one with broad humps and a nearer,
+        darker one just above the rooftops. Flat-lit, so they read as calm silhouettes."""
         rng = self.rng(9)
-        for layer, (z, amp, col) in enumerate(((0.997, 7, (150, 156, 190)), (0.99, 4, (132, 140, 176)))):
+        flat = norm((0, -0.55, 0.8))
+        base = self.horizon
+        for z, col, lift, humps, wobble in (
+            (0.86, (162, 146, 210), 1.5, True, 0.8),   # far ridge
+            (0.8, (140, 126, 192), 0.0, False, 0.6),   # near ridge
+        ):
             c.z, c.t = z, SOLID
-            waves = [(rng.uniform(0.004, 0.02), rng.uniform(0, 6), rng.uniform(0.4, 1.0) * amp) for _ in range(3)]
+            waves = [(rng.uniform(0.01, 0.03), rng.uniform(0, 6)) for _ in range(2)]
             for x in range(self.w):
-                y = self.horizon + 1 - layer * 1.5 - sum(a * (0.5 + 0.5 * math.sin(x * f + p)) for f, p, a in waves)
-                slope = sum(a * f * math.cos(x * f + p) for f, p, a in waves)
-                c.rect(x, y, x + 1, self.horizon + 4, col, normal=norm((-slope * 3, -0.5, 0.8)))
+                y = base - lift - wobble * sum(0.5 + 0.5 * math.sin(x * f + ph) for f, ph in waves)
+                if humps:
+                    y -= sum(hh * max(0.0, 1 - ((x - cx * self.w) / hw) ** 2) ** 1.5
+                             for cx, hw, hh in self.RIDGE_HUMPS)
+                c.rect(x, round(y), x + 1, base + 4, col, normal=flat)
 
     def volcano(self, c: Canvas):
-        """A lone snow-capped cone on the far right, like the one in every Kanto sunset."""
-        cx = self.w * (0.83 if self.screens >= 3 else 0.75)
-        height, half, crater = self.h * 0.15, self.screen * 0.3, 3.5
-        snow_share = 0.07 if self.month in (7, 8, 9) else 0.22 if self.month in (6, 10) else 0.42
+        """A lone snow-capped cone on the far right, like the one in every Kanto sunset:
+        flat crater top, concave slopes, snow in streaks down its gullies."""
+        cx = self.w * (0.81 if self.screens >= 3 else 0.75)
+        height, half, crater = self.h * 0.122, self.screen * 0.31, 5.0
+        snow_share = 0.15 if self.month in (7, 8, 9) else 0.35 if self.month in (6, 10) else 0.55
         rng = self.rng(8)
-        c.z, c.t = 0.9, SOLID  # nearer than its distance, or the haze swallows it
-        rock, snow = (118, 120, 160), (236, 238, 248)
-        jag = [rng.uniform(-1.5, 1.5) for _ in range(int(half * 2) + 2)]
-        for i, x in enumerate(range(int(cx - half), int(cx + half) + 1)):
-            d = max(0.0, abs(x - cx) - crater) / (half - crater)
+        c.z, c.t = 0.72, SOLID  # nearer than its distance, or the haze swallows it
+        rock, snow = (150, 140, 218), (236, 232, 244)
+        fingers = rng.uniform(0.2, 1.0, 64)  # one snow finger per pair of columns
+        for x in range(int(cx - half), int(cx + half) + 1):
+            off = abs(x - cx)
+            d = max(0.0, off - crater) / (half - crater)
             if d >= 1:
                 continue
-            top = self.horizon + 1 - height * (1 - d) ** 1.9
-            right = x > cx
-            n = side_normal(right)
-            n = norm((n[0] * 0.7, -0.45, 0.6))
+            top = round(self.horizon - height * (1 - d) ** 2.3)
+            n = norm(((0.35 if x > cx else -0.35), -0.5, 0.8))
             c.rect(x, top, x + 1, self.horizon + 2, rock, normal=n)
-            depth = height * snow_share * (1 - d * 1.1) + jag[i] * 2 + (3 if (x // 3) % 3 == 0 else 0) * (1 - d)
-            if depth > 0:
-                c.rect(x, top, x + 1, top + max(1, depth), snow, normal=n)
+            # snow: a solid cap at the summit, then fingers down the ridges with bare
+            # gullies between them (every third pair of columns)
+            reach = height * snow_share * 0.6 * (1 - d * 2.6)
+            pair = int(x - cx + 64) // 2
+            finger = 0.15 if pair % 3 == 2 else fingers[pair % 64]
+            depth = 2 * (1 - d * 4) + reach * finger
+            if depth >= 1:
+                c.t = PEAK
+                c.rect(x, top, x + 1, top + round(depth), snow, normal=n)
+                c.t = SOLID
 
     def skyline(self, c: Canvas):
+        """The far city on the horizon: a low band of blocks with a few mid-rises, all in
+        the lavender of the distance. Nothing tall: the hills and Fuji stay the outline."""
         rng = self.rng(1)
         w, base = self.w, self.horizon + 1
-        c.z, c.t = 0.93, SOLID
+        cols = [(118, 110, 160), (110, 104, 152), (126, 116, 168), (104, 98, 146)]
+        c.z, c.t = 0.88, SOLID
+        flat = norm((0, -0.3, 0.9))
         x = 0
-        while x < w:  # low far fabric
-            bw = int(rng.integers(3, 8))
-            c.rect(x, base - rng.integers(1, 4), x + bw, base + 6, TOWERS[rng.integers(len(TOWERS))])
+        while x < w:  # low far fabric, 1-4 px over the ridge foot
+            bw = int(rng.integers(3, 9))
+            top = base - int(rng.integers(1, 5))
+            c.rect(x, top, x + bw, base + 6, cols[rng.integers(len(cols))], normal=flat)
+            if rng.random() < 0.3:  # a lit window or two
+                c.px(x + int(rng.integers(0, bw)), top + 1, (90, 84, 120), kind=WINDOW, rand=rng.random(), ecol=WARM)
             x += bw
-        self.clusters = []
+        fuji = (self.w * 0.81 - self.screen * 0.3, self.w * 0.81 + self.screen * 0.3)
         for i in range(self.screens):
-            for _ in range(int(rng.integers(1, 3))):
-                self.clusters.append(((i + rng.uniform(0.1, 0.9)) * self.screen, rng.uniform(0.04, 0.08) * self.screen,
-                                      rng.uniform(0.15, 0.4)))
-        towers = []
-        x = float(rng.integers(0, 4))
-        while x < w:
-            tw = int(rng.integers(4, 9))
-            near = max(p * math.exp(-(((x - cx) / sd) ** 2)) for cx, sd, p in self.clusters)
-            th = int(3 + rng.uniform(0.4, 1.0) * (5 + 40 * near))
-            if near > 0.1 and rng.random() < 0.6:
-                towers.append((x, tw, th))
-            x += tw + rng.integers(2, 9)
-        towers.sort(key=lambda t: t[2])
-        for x, tw, th in towers:
-            self.tower(c, int(x), base, tw, th, rng)
+            for _ in range(int(rng.integers(3, 6))):
+                mx = int((i + rng.uniform(0.05, 0.95)) * self.screen)
+                tall = 8 if fuji[0] < mx < fuji[1] else 13  # keep Fuji's slopes clear
+                self.midrise(c, mx, base, int(rng.integers(5, 10)), int(rng.integers(5, tall)),
+                             cols[rng.integers(len(cols))], rng)
 
-    def tower(self, c: Canvas, x, base, tw, th, rng):
-        col = TOWERS[rng.integers(len(TOWERS))]
-        top = base - th
-        right = x < self.w / 2
-        style = rng.random()
-        if style < 0.25 and th > 18:  # setbacks
-            c.rect(x, top + 6, x + tw, base, col)
-            c.rect(x + 1, top + 2, x + tw - 1, top + 6, col)
-            c.rect(x + 2, top, x + tw - 2, top + 2, col)
-        else:
-            c.rect(x, top, x + tw, base, col)
-        sw = max(1, tw // 4)
-        sx = x + tw - sw if right else x
-        c.rect(sx, top + (6 if style < 0.25 and th > 18 else 0), sx + sw, base, col, normal=side_normal(right))
+    def midrise(self, c: Canvas, x, base, bw, bh, col, rng):
+        """A far mid-rise block: flat face, a darker side, rows of tiny windows, maybe a
+        water tank or an antenna on the roof."""
+        top = base - bh
+        c.rect(x, top, x + bw, base + 4, col, normal=norm((0, -0.3, 0.9)))
+        c.rect(x + bw - 1, top, x + bw, base + 4, scale(col, 0.86), normal=norm((0, -0.3, 0.9)))
         for wy in range(top + 2, base, 2):
-            c.rect(x + 1, wy, x + tw - 1, wy + 1, scale(col, 0.8), kind=WINDOW, rand=rng.random(),
-                   ecol=WARM if rng.random() < 0.6 else COOL)
-        if 0.25 <= style < 0.5:  # glass curtain wall that can catch the sun
-            c.t = GLASS
-            c.rect(x + 1, top + 1, x + tw - 1, base, (150, 170, 196), rand=rng.random())
-            for wy in range(top + 2, base, 3):
-                c.rect(x + 1, wy, x + tw - 1, wy + 1, (126, 146, 172), kind=WINDOW, rand=rng.random(), ecol=COOL)
-            c.t = SOLID
-        if th > 36:
-            c.rect(x + tw // 2, top - 3, x + tw // 2 + 1, top, (120, 120, 126))
-            c.px(x + tw // 2, top - 4, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
-        elif rng.random() < 0.4:
-            c.rect(x + 1, top - 1, x + tw - 1, top, scale(col, 0.85), normal=UP)
-
+            for wx in range(x + 1, x + bw - 1, 2):
+                if rng.random() < 0.35:
+                    c.px(wx, wy, scale(col, 0.8), kind=WINDOW, rand=rng.random(), ecol=WARM)
+        roof = rng.random()
+        if roof < 0.3:
+            c.rect(x + 1, top - 2, x + 3, top, scale(col, 0.9))
+        elif roof < 0.5:
+            c.rect(x + bw // 2, top - 3, x + bw // 2 + 1, top, scale(col, 0.85))
 
     def landmarks(self, c: Canvas):
         c.z = 0.92
