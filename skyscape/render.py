@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from . import astro
-from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, Canvas
+from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, WIRE, Canvas
 from .scene import Lookout
 from .weather import Weather
 
@@ -479,6 +479,46 @@ class Layers:
     params: dict
 
 
+RIM_NEAR = (0.03, 0.31)  # depths that get the rim: the front houses, trees and props
+RIM_SKIP = (0.04, 0.06)  # the path and its grass, and the fence: too thin or flat for an outline
+
+
+def rim_edges(depth, tag, own, L):
+    """Silhouette edges of near things (codixel's rim light + selout): pixels of `own`
+    with a 4-neighbour farther away. Returns (lit, shade) masks: the edge facing the light,
+    and the rest. By day the light is the sun; with the sun down it comes from above,
+    from the side where the sun set."""
+    h, w = depth.shape
+    d = np.where(tag == SKY, 9.0, depth)
+    ex = np.zeros((h, w), np.float32)
+    ey = np.zeros((h, w), np.float32)
+    edge = np.zeros((h, w), bool)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        nb = np.full((h, w), 9.0, np.float32)
+        nb[max(0, -dy):h - max(0, dy), max(0, -dx):w - max(0, dx)] = d[max(0, dy):h - max(0, -dy), max(0, dx):w - max(0, -dx)]
+        farther = own & (nb > d + 0.03)
+        edge |= farther
+        ex += dx * farther
+        ey += dy * farther
+    sd = L.sun_dir
+    lx, ly = (sd[0], sd[1]) if L.s.sun.elevation > 0 else (math.copysign(0.5, sd[0]), -1.0)
+    lit = edge & ((ex * lx + ey * ly) > 0)
+    return lit, edge & ~lit
+
+
+def apply_rim(col, lit, shade):
+    """The lit edge one step lighter and warmer, the shaded edge darker and cooler."""
+    col = col.copy()
+    col[shade] = np.clip(col[shade] * 0.48 + np.array([0.03, 0.036, 0.072], np.float32), 0, 1)
+    col[lit] = np.clip(col[lit] * 1.04 + np.array([0.26, 0.22, 0.156], np.float32), 0, 1)
+    return col
+
+
+def near_mask(c):
+    return ((c.depth > RIM_NEAR[0]) & (c.depth <= RIM_NEAR[1]) & (c.tag != WIRE) & (c.tag != GROUND)
+            & ~np.isclose(c.depth, RIM_SKIP[0]) & ~np.isclose(c.depth, RIM_SKIP[1]) & (c.tag != SKY))
+
+
 def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11,
                   screen=320) -> Layers:
     fov = fov or 90 * width / 320
@@ -505,6 +545,8 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         far = np.asarray(e8.filter(ImageFilter.GaussianBlur(3)), np.float32) / 255
         bloom = steps(np.clip((near * 0.85 + far * 0.6) * s.darkness - 0.06, 0, 1), 6)
         out = 1 - (1 - out) * (1 - bloom)
+    rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
+    out = apply_rim(out, rl, rs)
     base = np.dstack([np.clip(out, 0, 1), (~sky_px).astype(np.float32)])
 
     tc, train_y, train_z = scene.train
@@ -513,6 +555,11 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
 
     llit, _, _, _ = shade(leaves, L)
     leaf_px = leaves.tag != SKY
+    # tree edges count against what's behind them on the main canvas
+    ld = np.where(leaf_px, leaves.depth, np.where(c.tag == SKY, 9.0, c.depth))
+    lt = np.where(leaf_px, FOLIAGE, c.tag)
+    rl, rs = rim_edges(ld, lt, leaf_px & (leaves.depth <= RIM_NEAR[1]), L)
+    llit = apply_rim(llit, rl, rs)
     leaf_rgba = np.dstack([np.clip(llit, 0, 1) * leaf_px[..., None], leaf_px.astype(np.float32)])
 
     cc = Canvas(width + 2 * CLOUD_MARGIN, height)

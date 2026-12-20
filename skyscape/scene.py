@@ -341,6 +341,7 @@ class Lookout:
     def city(self, c: Canvas):
         rng = self.rng(2)
         leaves = season_leaves(self.month) or [(84, 92, 80)]
+        crng = self.rng(21)  # garden tree colours
         rail_row = 5
         # seen from this high up there's no street: buildings stand edge to edge, and each
         # reaches up behind the roofs of the row in front. A dark underlay for any sliver.
@@ -390,7 +391,8 @@ class Lookout:
             c.t = FOLIAGE  # garden trees between the houses; near the fence the big crowns do that
             for _ in range(int(self.w / 45) if r < self.rows - 2 else 0):
                 tx, rr = rng.uniform(0, self.w), 1.5 + 2.2 * s
-                c.blob(tx, base - rr * 0.6, rr * 1.2, rr, leaves[rng.integers(len(leaves))], rng, ragged=0.5)
+                # the colour comes from its own stream: the seasonal list's length must not move the city
+                c.blob(tx, base - rr * 0.6, rr * 1.2, rr, leaves[crng.integers(len(leaves))], rng, ragged=0.5)
             c.t = SOLID
             if r == rail_row:
                 self.railway(c, base, s)
@@ -509,8 +511,12 @@ class Lookout:
         # windows in a row would read as an apartment block and shrink the house
         bigw, bigh = max(3, round(3.2 * s)), max(2, round(2.3 * s))
         smw = max(2, round(1.3 * s))
-        slots = max(2, int((bw - 2) // (bigw + 4)))
-        slot_w = (bw - 2) / slots
+        fx0, fw = (x, bw - sw) if right else (x + sw, bw - sw)  # the front face, not the side wall
+        slots = max(2, int((bw - 2) // (bigw + 4)))  # counted on the full width: same draws, same layout
+        slot_w = (fw - 2) / slots
+
+        def inside(wx, ww):  # keep a window on the front face
+            return int(min(max(wx, fx0 + 1), fx0 + fw - 1 - ww))
 
         def window(wx, wy, ww, wh, panes):
             c.rect(wx - 1, wy - 1, wx + ww + 1, wy + wh + 1, scale(wall, 0.8))  # frame
@@ -524,15 +530,15 @@ class Lookout:
             order = rng.permutation(slots)
             n_big = 1 + int(rng.random() < 0.75 and slots >= 3)
             for k, slot in enumerate(order[: n_big + int(rng.random() < 0.5)]):
-                cx_ = x + 1 + (slot + 0.5) * slot_w
+                cx_ = fx0 + 1 + (slot + 0.5) * slot_w
                 if f == floors - 1 and k == len(order) - 1:
                     break
                 if k < n_big:
-                    window(int(cx_ - bigw / 2), wy, bigw, bigh, 2)
+                    window(inside(cx_ - bigw / 2, bigw), wy, bigw, bigh, 2)
                 else:
-                    window(int(cx_ - smw / 2), wy, smw, smw, 1)
+                    window(inside(cx_ - smw / 2, smw), wy, smw, smw, 1)
             if f == floors - 1:  # door in a free slot on the ground floor
-                dx = int(x + 1 + (order[-1] + 0.5) * slot_w - smw / 2)
+                dx = inside(fx0 + 1 + (order[-1] + 0.5) * slot_w - smw / 2, smw)
                 c.rect(dx, base - round(2.2 * s), dx + smw, base, scale(wall, 0.55))
             if balcony and f == 0:  # upper-floor balcony: a rail with posts across the front
                 by = int(top + fh) - 1
@@ -764,9 +770,10 @@ class Lookout:
             c.puddle |= ((xx - px_) / rng.uniform(5, 11)) ** 2 + ((yy - (top + 4.5)) / 1.4) ** 2 <= 1
         c.puddle &= c.tag == GROUND
         scatter = ground_scatter(self.month)
-        if scatter:
+        if scatter:  # its own stream: petals and leaves only some months must not move the props
+            srng = self.rng(41)
             for _ in range(int(w * 0.15)):
-                c.px(rng.uniform(0, w), rng.uniform(top + 2, h), scatter[rng.integers(len(scatter))], normal=UP)
+                c.px(srng.uniform(0, w), srng.uniform(top + 2, h), scatter[srng.integers(len(scatter))], normal=UP)
         c.t = FOLIAGE
         green = [(70, 112, 62), (58, 98, 56), (88, 126, 70)]
         for x in range(w):
