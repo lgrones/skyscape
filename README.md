@@ -1,0 +1,32 @@
+# skyscape
+
+A pixel-art Japanese town spread across all monitors, whose sky follows the real
+sun, moon and weather. Every 10 minutes it re-renders and hands the result to
+caelestia, so the colour scheme (shell, kitty, Spotify, Zen, Discord, fan RGB)
+shifts with the sky: blue at noon, orange at sunset, navy at night.
+
+```
+skyscape preview --at 16:40 --weather snow -o test.png   # try a moment
+skyscape on       # apply now and keep updating (needs the daemon)
+skyscape off      # stop, restore the previous wallpapers
+skyscape daemon   # started from Hyprland's execs.lua
+```
+
+Weather presets: clear, fair, cloudy, overcast, fog, drizzle, rain, storm, snow, snowy.
+
+## How it fits caelestia
+
+- Each monitor gets its slice via the fork's per-monitor override
+  (`~/.config/caelestia/monitors/<name>/shell.json` → `background.wallpaper`).
+- The whole panorama is set as the global wallpaper with `caelestia wallpaper -N`,
+  so the scheme comes from the whole sky and dark mode is kept.
+- Location and weather: the shell's `services.weatherLocation`, via Open-Meteo.
+- Renders live in `~/.local/state/skyscape/renders`; only the last two are kept,
+  together with caelestia's cached copies of them.
+- The art is drawn at 1/5 resolution (1536 x 288 for 3 x 2560) and upscaled with
+  nearest neighbour.
+
+## Layout
+
+`astro.py` sun and moon, `weather.py` Open-Meteo, `canvas.py` paint buffers,
+`town.py` the scene, `render.py` lighting, `apply.py` caelestia hand-off.
