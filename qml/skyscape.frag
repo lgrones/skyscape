@@ -254,14 +254,17 @@ void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
     vec3 col = texel(base, panoSize, p).rgb;
-    // heat shimmer: on a hot day the rows around the horizon wobble a pixel sideways in slow
-    // waves, like the air over hot roofs
+    // heat shimmer: on a hot day the far rows around the horizon wobble a pixel sideways in
+    // slow waves, like the air over hot roofs
     float heat = clamp((temperature - 28.0) / 6.0, 0.0, 1.0) * clamp(1.0 - darkness / 0.35, 0.0, 1.0);
     float band = 1.0 - abs(p.y - horizonY - 2.0) / 16.0;
-    if (heat > 0.0 && band > 0.0) {
+    // only the distance shimmers (the sky and the city behind the train line): poles, trees
+    // and near houses stay still, and a pixel only borrows from a neighbour that's far too
+    if (heat > 0.0 && band > 0.0 && texel(fx, panoSize, p).a > 0.6) {
         float w = sin(p.y * 0.9 + time * 2.6 + 2.0 * sin(p.y * 0.37 + time * 0.7));
-        float dx = floor(w * heat * band * 1.6 + 0.5);
-        if (dx != 0.0) col = texel(base, panoSize, p + vec2(dx, 0.0)).rgb;
+        float dx = floor(w * heat * band * 0.8 + 0.5);
+        if (dx != 0.0 && texel(fx, panoSize, p + vec2(dx, 0.0)).a > 0.6)
+            col = texel(base, panoSize, p + vec2(dx, 0.0)).rgb;
     }
     vec4 f = texel(fx, panoSize, p);
     bool sky = f.a > 0.9;          // depth levels: 1 sky, .67 behind the train, .33 behind the trees

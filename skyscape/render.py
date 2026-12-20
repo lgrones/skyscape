@@ -592,14 +592,18 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)
     if weather.temperature <= -2 and weather.snow_depth > 0.005:  # icicles under the near eaves
-        ice = np.clip(L.sky_light * 1.5 + L.sun_col * L.sun_vis * 0.35, 0, 1) * np.array([0.9, 0.96, 1.05], np.float32)
+        # pale blue ice with a darker tip, so it reads against a snowy wall; longer the
+        # nearer the house
+        ice = np.clip(L.sky_light * 1.5 + L.sun_col * L.sun_vis * 0.35, 0, 1) * np.array([0.82, 0.93, 1.08], np.float32)
+        tip = ice * 0.72
         irng = np.random.default_rng(seed + 7)
-        for x0, x1, y in scene.eaves:
+        for x0, x1, y, size in scene.eaves:
             for x in range(int(x0) + 1, int(x1) - 1):
-                if irng.random() < 0.28 and 0 <= x < width:  # sparse, a few long ones among short
-                    for k in range(int(irng.choice([1, 1, 2, 2, 3, 4]))):
+                if irng.random() < 0.28 and 0 <= x < width:
+                    n = max(1, round(int(irng.choice([1, 1, 2, 2, 3, 4])) * size))
+                    for k in range(n):
                         if y + k < height:
-                            out[y + k, x] = np.clip(ice, 0, 1)
+                            out[y + k, x] = np.clip(tip if (k == n - 1 and n > 1) else ice, 0, 1)
     base = np.dstack([np.clip(out, 0, 1), (~sky_px).astype(np.float32)])
 
     tc, train_y, train_z = scene.train
