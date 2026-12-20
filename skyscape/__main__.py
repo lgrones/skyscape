@@ -79,8 +79,9 @@ def panorama(args, layout):
     width = layout.width // SCALE
     height = layout.height // SCALE
     if USE_ART:
-        layers = artwork.render_layers(when, width, height)
+        layers = artwork.render_layers(when, lat, lon, weather, width, height)
         flat = composite(layers)
+        precip(flat, sky_state(when, lat, lon, weather), when, 11)
     else:
         layers = render_layers(when, lat, lon, weather, width, height)
         flat = composite(layers)
