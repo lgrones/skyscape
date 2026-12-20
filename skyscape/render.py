@@ -353,10 +353,13 @@ def shade(c: Canvas, L: Light):
     # or a wall whose one normal lands in the strip comes out as a checkerboard.
     band = np.round(lam * 2)
     sunlit = np.where((c.tag == FOLIAGE) & (c.depth <= 0.6), steps(lam, 2) * 2, band)
-    sunlit = np.choose(np.clip(sunlit, 0, 2).astype(np.int8), [0.0, 0.45, 1.0]).astype(np.float32)
+    sunlit = np.choose(np.clip(sunlit, 0, 2).astype(np.int8), [0.0, 0.45, 0.8]).astype(np.float32)
     # sky light comes from above: what faces up gets more of it (lit tree tops at dusk)
     hemi = 1 + 0.3 * np.clip(-n[..., 1], 0, 1)
-    shadecol = (c.occ * hemi)[..., None] * L.sky_light + sunlit[..., None] * L.sun_col * 0.85
+    # sunlit faces take the sun's warm colour, shade the sky's cool one: where the sun hits,
+    # less of the blue sky light, or sunny roofs go pale blue and read as snow
+    sky_part = c.occ * hemi * (1 - 0.5 * sunlit)
+    shadecol = sky_part[..., None] * L.sky_light + sunlit[..., None] * L.sun_col * 0.85
     if s.moon.elevation > 0 and el < -4:
         mlam = np.clip(np.einsum("hwc,c->hw", n, View.light_dir(s.moon)), 0, 1)
         moon = steps(mlam, 2) * 0.16 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
