@@ -564,6 +564,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     sky_px = c.tag == SKY
     out = np.where(sky_px[..., None], sky, lit)
     out = light_rays(out, c, view, s)
+    no_glow = out.copy()  # the sky before the glow, for the live layer to put clouds on
     if s.darkness > 0.05:
         e8 = Image.fromarray((np.clip(emit, 0, 1) * 255).astype(np.uint8))
         near = np.asarray(e8.filter(ImageFilter.GaussianBlur(1)), np.float32) / 255
@@ -640,6 +641,10 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "chimney": [float(v) for v in scene.chimney],
         "hour": when.hour + when.minute / 60,  # the bathhouse smokes from afternoon to midnight
     }
+    # sky pixels carry no light to toggle, so `alt` holds the sky without glow there: the
+    # live layer draws the clouds onto that and puts the glow back on top, or a cloud
+    # drifting behind the tower would hide its halo
+    alt = np.where(sky_px[..., None], no_glow, alt)
     return Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), train, params)
 
 
@@ -668,7 +673,8 @@ def composite(layers: Layers, cloud_shift: float = 0.0) -> np.ndarray:
     out = base[..., :3].copy()
     level = fx[..., 3]
     sky = level == 255
-    out[sky] = mix(out[sky], cl[sky][:, :3], cl[sky][:, 3:4])
+    glow = np.clip(out - layers.alt, 0, 1)  # on sky pixels: the halo of lights over the sky
+    out[sky] = mix(out[sky] - glow[sky], cl[sky][:, :3], cl[sky][:, 3:4]) + glow[sky]
     tx = train_x(layers.params["time"] % 3600, w, layers.train.shape[1]) if layers.params["train_on"] else None
     if tx is not None:
         th, tw = layers.train.shape[:2]

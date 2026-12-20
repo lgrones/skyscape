@@ -239,7 +239,9 @@ void main() {
     if (sky) {  // clouds drift on a strip that wraps around
         float cx = mod(p.x + cloudMargin - cloudSpeed * elapsed / 3600.0, cloudWidth);
         vec4 c = texel(clouds, vec2(cloudWidth, panoSize.y), vec2(cx, p.y));
-        col = mix(col, c.rgb, c.a);
+        // the halo of lights stays in front of the clouds: alt holds the sky without it
+        vec3 glow = max(texel(base, panoSize, p).rgb - other, vec3(0.0));
+        col = mix(col - glow, c.rgb, c.a) + glow;
     }
 
     if (behindTrain) {  // smoke, over the sky and the city behind the train line
