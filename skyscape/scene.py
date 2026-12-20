@@ -354,8 +354,8 @@ class Lookout:
                 d = self.district(x)
                 bh = int(rng.uniform(4.5, 6.2) * s) + 2
                 # houses fade in toward the viewer instead of starting all at once
-                near = (r - rail_row + 1) / (self.rows - rail_row)  # 0 at the railway .. 1 last row
-                if r < rail_row or rng.random() > 0.15 + 0.85 * max(0.0, near) ** 1.5:
+                house_share = {self.rows - 3: 0.15, self.rows - 2: 0.55, self.rows - 1: 1.0}.get(r, 0.0)
+                if rng.random() >= house_share:
                     # the field, as in the concept painting: apartment blocks of very mixed
                     # heights, past the railway too; never over the ridge or Fuji
                     bw = int(rng.uniform(5, 12) * max(s, 0.45) * 1.6) + 3
@@ -370,12 +370,19 @@ class Lookout:
                     cap = self.horizon - (2 if under_fuji or under_tower else 6)
                     self.apartment(c, x, base, bw, floors, s, rng, cap)
                 elif s >= 1.15:
-                    self.house(c, x, base, bw, max(bh, reach + int(rng.integers(0, round(2 * s) + 1))), s, rng)
+                    # each house a little in front of or behind its neighbours, so the roofs
+                    # stagger; the last row stands right down to the path, no street below
+                    if r == self.rows - 1:
+                        hb = self.path_y(0) + int(rng.integers(-2, 3))
+                    else:
+                        hb = base + int(rng.integers(0, round(1.5 * s) + 1))
+                    need = hb - (self.row_base(r - 1) if r else self.horizon) + 2
+                    self.house(c, x, hb, bw, max(bh, need) + int(rng.integers(0, round(2 * s) + 1)), s, rng)
                 else:
                     self.building(c, x, base, bw, bh, s, rng, warm=d < 0.3)
                 x += bw - (1 if rng.random() < 0.3 else 0)  # edge to edge, now and then overlapping
-            c.t = FOLIAGE  # garden trees between the houses
-            for _ in range(int(self.w / 45)):
+            c.t = FOLIAGE  # garden trees between the houses; near the fence the big crowns do that
+            for _ in range(int(self.w / 45) if r < self.rows - 2 else 0):
                 tx, rr = rng.uniform(0, self.w), 1.5 + 2.2 * s
                 c.blob(tx, base - rr * 0.6, rr * 1.2, rr, leaves[rng.integers(len(leaves))], rng, ragged=0.5)
             c.t = SOLID
