@@ -58,6 +58,38 @@ float fall(vec2 p, float speed, float lean, float cell, float len, float density
     return present * step(0.0, within) * step(within, len - 0.5);
 }
 
+// a flock now and then: 4-9 birds in a loose group crossing the whole panorama,
+// 3 px each, wings beating between a v and a ^, sometimes gliding; none at night or
+// in heavy rain. Same flock on every monitor: it's keyed to the shared clock.
+float birdAt(vec2 p) {
+    if (darkness > 0.85 || rain > 0.3) return 0.0;
+    float period = 144.0;  // divides an hour, so the wrapping clock never skips a flock
+    float k = floor(time / period);
+    float t = time - k * period;
+    if (hash(vec2(k, 7.1)) > 0.55) return 0.0;
+    float dir = hash(vec2(k, 3.3)) < 0.5 ? 1.0 : -1.0;
+    float speed = 22.0 + 14.0 * hash(vec2(k, 5.7));
+    float y0 = 16.0 + 46.0 * hash(vec2(k, 9.2));
+    float x0 = dir > 0.0 ? -60.0 + speed * t : panoSize.x + 60.0 - speed * t;
+    float n = 4.0 + floor(hash(vec2(k, 2.9)) * 6.0);
+    float cover = 0.0;
+    for (int i = 0; i < 9; i++) {
+        float fi = float(i);
+        if (fi >= n) break;
+        float hx = hash(vec2(k + fi * 1.7, 11.0));
+        float hy = hash(vec2(fi * 3.1, k + 4.0));
+        vec2 b = vec2(x0 - dir * hx * 36.0, y0 + (hy - 0.5) * 16.0 + 1.5 * sin(time * 0.8 + fi * 2.1));
+        vec2 d = floor(p) - floor(b);
+        if (abs(d.x) > 1.0 || abs(d.y) > 1.0) continue;
+        float glide = step(0.7, hash(vec2(floor(time * 0.5 + fi), fi + k)));
+        // wings beat between up (a v) and down (a ^); a glider holds the v
+        float down = (1.0 - glide) * step(0.5, fract(time * (3.5 + hx * 2.0) + hy));
+        float wy = down > 0.5 ? 1.0 : -1.0;
+        if ((d.x == 0.0 && d.y == 0.0) || (abs(d.x) == 1.0 && d.y == wy)) cover = 1.0;
+    }
+    return cover;
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -81,6 +113,11 @@ void main() {
         float cx = mod(p.x + cloudMargin - cloudSpeed * elapsed / 3600.0, cloudWidth);
         vec4 c = texel(clouds, vec2(cloudWidth, panoSize.y), vec2(cx, p.y));
         col = mix(col, c.rgb, c.a);
+    }
+
+    if (behindTrain) {  // birds: in front of the sky and the far city, behind trees and train
+        float bird = birdAt(p);
+        col = mix(col, col * 0.35 + vec3(0.05, 0.045, 0.08), bird);
     }
 
     // lights: windows switch on and off around the city, lamps and neon flicker,
