@@ -690,23 +690,30 @@ class Lookout:
         Y = lambda v: int(round(v * k))
         wall, roof = (150, 140, 152), (58, 54, 82)
         c.z, c.t = 0.05, SOLID
-        body, eave = 12, 21
+        # shifted 10 px into the picture so a bar along the screen edge doesn't hide it;
+        # the house still runs on past the edge
+        dx = 10
+        body, eave = 12 + dx, 21 + dx
+        slope = (Y(84) - Y(72)) / 21
+        roof_top = lambda x: Y(72) + slope * (x - dx)
         bottom = int(self.path_y(0)) + 1
         c.rect(0, Y(85), body, bottom, wall, occ=0.85)
         c.rect(body - 2, Y(85), body, bottom, wall, normal=side_normal(True), occ=0.85)
         # roof: a heavy mass from y 72 at the edge down to the eave, tiles in faint rows
-        c.poly([(0, Y(72)), (eave, Y(84)), (eave, Y(86)), (0, Y(86))], roof, normal=norm((0.35, -0.75, 0.55)))
-        for ty in range(Y(75), Y(85), 3):  # tile rows, only inside the roof's outline
+        c.poly([(0, roof_top(0)), (eave, Y(84)), (eave, Y(86)), (0, Y(86))], roof, normal=norm((0.35, -0.75, 0.55)))
+        for ty in range(int(roof_top(0)) + 3, Y(85), 3):  # tile rows, only inside the roof's outline
             for x in range(eave):
                 y = ty + round(x / eave)
-                if y > Y(72) + (Y(84) - Y(72)) * x / eave + 1:
+                if y > roof_top(x) + 1:
                     c.px(x, y, scale(roof, 0.82), normal=norm((0.35, -0.75, 0.55)))
-        c.poly([(0, Y(72)), (eave, Y(84)), (eave, Y(85)), (0, Y(73))], scale(roof, 1.25), normal=UP)  # lit edge
+        c.poly([(0, roof_top(0)), (eave, Y(84)), (eave, Y(85)), (0, roof_top(0) + 1)], scale(roof, 1.25), normal=UP)  # lit edge
         c.rect(0, Y(86), eave, Y(87), scale(roof, 0.6))  # gutter
         c.rect(0, Y(87), body, Y(89), scale(wall, 0.6), occ=0.6)  # shadow under the eave
         # upper floor: a tall window cut by the edge, dark glass (only the one below is lit)
-        c.rect(0, Y(91), 3, Y(103), scale(wall, 0.45))
-        c.rect(3, Y(91), 4, Y(103), scale(wall, 0.75))
+        c.rect(dx - 1, Y(91), dx + 5, Y(103), scale(wall, 0.45))
+        c.rect(dx - 2, Y(91), dx - 1, Y(103), scale(wall, 0.75))
+        c.rect(dx + 5, Y(91), dx + 6, Y(103), scale(wall, 0.75))
+        c.rect(dx + 2, Y(91), dx + 3, Y(103), scale(wall, 0.65))  # two sliding panes
         # balcony sticking out past the wall
         c.rect(0, Y(104), eave - 2, Y(105), (52, 50, 64))  # rail
         for bx in range(0, eave - 2, 2):
@@ -715,8 +722,8 @@ class Lookout:
         c.rect(0, Y(115), eave - 2, Y(116), (64, 60, 74))
         c.rect(0, Y(122), body, Y(124), scale(wall, 0.7))  # floor band
         # ground floor: a small warm window cut by the edge
-        c.rect(1, Y(135), 5, Y(145), scale(wall, 0.5), kind=WINDOW, rand=0.05, ecol=FLAT)
-        c.rect(0, Y(134), 6, Y(135), scale(wall, 0.8))
+        c.rect(dx + 1, Y(135), dx + 5, Y(145), scale(wall, 0.5), kind=WINDOW, rand=0.05, ecol=FLAT)
+        c.rect(dx, Y(134), dx + 6, Y(135), scale(wall, 0.8))
         c.rect(body - 1, Y(86), body, bottom, (112, 108, 120))  # drain pipe
 
     def ground_shadow(self, c: Canvas):
@@ -838,13 +845,18 @@ class Lookout:
         for y in range(bottom - guard, bottom):
             col = (178, 158, 92) if ((y // 3) % 2) else (66, 62, 58)
             c.rect(ux - 1, y, ux + wpx + 1, y + 1, col)
-        # one crossarm. It runs across the line, so it points toward us: seen foreshortened
-        # and slanting, its near end higher (the pole top is above eye level). Each end
-        # holds one wire on an insulator, so the two wires hang about 5 px apart: the far
-        # one passes behind the pole, the near one in front.
+        # one crossarm, perpendicular to the fence and the wires, so it points at us. In
+        # perspective it runs toward the vanishing point in the middle of the view at the
+        # horizon: its near end away from it (up and outward), its far end toward it. The
+        # two wires, one on each end, hang a few px apart; the far one passes behind the pole.
         ay = int(h * 0.075)
-        reach = int(round(0.6 * m))  # how far it sticks out past the pole on each side
-        far, near = (ux - reach, ay + 3), (ux + wpx - 1 + reach, ay - 2)
+        cx, cy = ux + wpx / 2, ay
+        vx, vy = cx - self.w / 2, cy - self.horizon
+        n = math.hypot(vx, vy)
+        L = 0.95 * m  # projected length of the arm
+        dx, dy = vx / n * L / 2, vy / n * L / 2
+        near = (int(round(cx + dx)), int(round(cy + dy)))
+        far = (int(round(cx - dx)), int(round(cy - dy)))
         arm = (84, 82, 80)
         c.line([far, near], arm, normal=UP)
         c.line([(far[0], far[1] + 1), (near[0], near[1] + 1)], (68, 66, 66))
