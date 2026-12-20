@@ -17,6 +17,8 @@ from .canvas import (
     BEACON, FOLIAGE, FRONT, GLASS, GROUND, LAMP, SIGN, SOLID, UP, VENDING, WATER, WINDOW, WIRE, Canvas, norm,
 )
 
+EYE = 3.0  # meters: the viewer stands a little above the path, at the lookout steps
+
 WARM_WALLS = [(236, 222, 200), (228, 208, 190), (240, 230, 214), (226, 200, 196), (232, 216, 188)]
 COOL_WALLS = [(214, 220, 230), (200, 206, 214), (222, 226, 232), (190, 200, 210), (236, 236, 236)]
 ROOFS = [(112, 122, 136), (96, 104, 122), (146, 100, 88), (90, 122, 118), (152, 152, 156), (128, 116, 110)]
@@ -79,9 +81,16 @@ class Lookout:
     def path_y(self, x):
         return self.rail_top + 17 + 3.2 * math.sin(2 * math.pi * x / (self.screen * 1.7) + 0.9)
 
+    def ppm(self, y):
+        """Pixels per meter for something standing on the ground at screen row y: the
+        viewer's eye is EYE meters above the path, so ground rows below the horizon
+        map to distance and every prop gets the same real-world scale."""
+        return max(1.0, (y - self.horizon) / EYE)
+
     def rail_y(self, x):
-        """Top of the railing: about hip height next to the bench and vending machine."""
-        return self.path_y(x) - 11
+        """Top of the railing, 1.1 m above the curb."""
+        y = self.path_y(x)
+        return y - 1.1 * self.ppm(y)
 
     def row_base(self, r):
         return round(lerp(self.horizon + 2, self.h * 0.86, (r / (self.rows - 1)) ** 1.15))
@@ -420,7 +429,7 @@ class Lookout:
                 lamps.append(lamp)
                 taken.append(lamp)
             for kind in list(r.permutation(["bench", "vending", "bin"]))[: int(r.integers(1, 3))]:
-                free = [x for x in free if min((abs(x - t) for t in taken), default=99) > 16]
+                free = [x for x in free if min((abs(x - t) for t in taken), default=99) > 34]
                 if free:
                     x = int(r.choice(free))
                     props.append((kind, x))
@@ -513,74 +522,117 @@ class Lookout:
         rail = (78, 68, 66)
         for x in range(self.w):
             y = int(round(self.rail_y(x)))
-            c.rect(x, y - 1, x + 1, y, rail, normal=UP)
+            mid = int(round((self.rail_y(x) + self.path_y(x)) / 2))
+            c.rect(x, y - 1, x + 1, y, scale(rail, 1.15), normal=UP)
             c.rect(x, y, x + 1, y + 1, rail, occ=0.8)
-            c.rect(x, y + 5, x + 1, y + 6, rail, occ=0.85)
-        for px_ in range(int(rng.integers(2, 12)), self.w, 17):
+            c.rect(x, mid, x + 1, mid + 1, rail, occ=0.85)
+        step = int(round(2.0 * self.ppm(self.path_y(0))))  # a post every 2 m
+        for px_ in range(int(rng.integers(2, step)), self.w, step):
             y = int(round(self.rail_y(px_)))
             bottom = int(round(self.path_y(px_))) + 1
-            c.rect(px_, y, px_ + 1, bottom, rail)
+            c.rect(px_, y - 1, px_ + 2, bottom, rail)
+            c.rect(px_ + 1, y - 1, px_ + 2, bottom, scale(rail, 0.8), normal=side_normal(True))
 
     def lamp(self, c: Canvas, lx):
         pole = (58, 60, 66)
-        base = int(round(self.path_y(lx))) + 3
-        head = base - 34
+        base = int(round(self.path_y(lx))) + 2
+        m = self.ppm(base)
+        head = int(round(base - 4.0 * m))
         c.z, c.t = 0.05, SOLID
-        c.rect(lx, head, lx + 1, base, pole)
-        c.rect(lx - 2, head - 2, lx + 3, head, pole, normal=UP)
-        c.rect(lx - 1, head, lx + 2, head + 1, (210, 200, 170), kind=LAMP, rand=0.0, ecol=(255, 214, 150))
-        c.lights.append((lx + 0.5, head + 1, (255, 200, 130), self.h * 0.26))
+        c.rect(lx, head, lx + 2, base, pole)
+        c.rect(lx + 1, head, lx + 2, base, scale(pole, 0.8), normal=side_normal(True))
+        c.rect(lx - 1, base - 3, lx + 3, base, scale(pole, 0.9))  # foot
+        c.rect(lx - 3, head - 2, lx + 5, head, pole, normal=UP)
+        c.rect(lx - 2, head, lx + 4, head + 1, (210, 200, 170), kind=LAMP, rand=0.0, ecol=(255, 214, 150))
+        c.lights.append((lx + 1, head + 1, (255, 200, 130), self.h * 0.3))
 
     def bench(self, c: Canvas, x, rng):
-        base = int(round(self.path_y(x))) + 8
+        base = int(round(self.path_y(x))) + 7
+        m = self.ppm(base)
+        L, seat, back = int(round(1.6 * m)), int(round(0.45 * m)), int(round(0.85 * m))
         wood, iron = (156, 104, 66), (54, 52, 56)
         c.z, c.t = 0.035, SOLID
-        for lx in (x + 1, x + 11):
-            c.rect(lx, base - 4, lx + 1, base, iron)
-        c.rect(x, base - 5, x + 13, base - 4, wood, normal=UP)
-        c.rect(x, base - 4, x + 13, base - 3, scale(wood, 0.8))
-        c.rect(x, base - 9, x + 13, base - 8, wood)
-        c.rect(x, base - 7, x + 13, base - 6, wood)
-        for lx in (x + 1, x + 11):
-            c.rect(lx, base - 9, lx + 1, base - 5, iron)
+        for lx in (x + 1, x + L - 3):  # cast-iron ends: leg, armrest, back support
+            c.rect(lx, base - seat, lx + 2, base, iron)
+            c.rect(lx, base - back, lx + 1, base - seat, iron)
+            c.rect(lx - 1, base - seat - 3, lx + 3, base - seat - 2, iron, normal=UP)
+        c.rect(x, base - seat - 1, x + L, base - seat, wood, normal=UP)  # seat slats, seen from above
+        c.rect(x, base - seat, x + L, base - seat + 1, scale(wood, 0.78))
+        for yy in (base - back, base - back + 2, base - back + 4):  # backrest slats
+            c.rect(x, yy, x + L, yy + 1, wood)
+        c.rect(x, base - seat + 1, x + L, base - seat + 2, scale(wood, 0.45), occ=0.6)  # shadow under seat
 
     def vending(self, c: Canvas, x, rng):
-        base = int(round(self.path_y(x))) + 6
+        base = int(round(self.path_y(x))) + 3
+        m = self.ppm(base)
+        W, H = int(round(1.0 * m)), int(round(1.83 * m))
         body = [(232, 232, 228), (196, 48, 48), (60, 96, 176)][rng.integers(3)]
+        top = base - H
         c.z, c.t = 0.035, SOLID
-        c.rect(x, base - 14, x + 8, base, body)
-        c.rect(x + 7, base - 14, x + 8, base, scale(body, 0.85), normal=side_normal(True))
-        c.rect(x, base - 15, x + 8, base - 14, scale(body, 1.05), normal=UP)
-        c.rect(x + 1, base - 13, x + 7, base - 6, (196, 214, 226), kind=VENDING, ecol=(226, 242, 255))
-        drinks = [(220, 60, 50), (60, 120, 220), (240, 200, 60), (80, 180, 90), (240, 240, 240)]
-        for row, yy in enumerate((base - 12, base - 9)):
-            for i, xx in enumerate(range(x + 2, x + 7, 2)):
-                col = drinks[(i + row * 2 + x) % len(drinks)]
-                c.px(xx, yy, col, kind=VENDING, ecol=col)
-        c.rect(x + 2, base - 4, x + 6, base - 3, (30, 30, 34))
-        c.lights.append((x + 4, base - 8, (200, 226, 255), self.h * 0.14))
+        c.rect(x, top, x + W, base, body)
+        c.rect(x + W - 2, top, x + W, base, scale(body, 0.82), normal=side_normal(True))
+        c.rect(x, top - 1, x + W, top, scale(body, 1.08), normal=UP)
+        c.rect(x + 1, top + 1, x + W - 3, top + 3, (240, 236, 220), kind=SIGN, rand=0.0, ecol=(255, 250, 235))  # header
+        win_top, win_bot = top + 4, top + int(H * 0.55)
+        c.rect(x + 1, win_top, x + W - 3, win_bot, (196, 214, 226), kind=VENDING, ecol=(226, 242, 255))
+        drinks = [(220, 60, 50), (60, 120, 220), (240, 200, 60), (80, 180, 90), (240, 240, 240), (150, 90, 60)]
+        for row, yy in enumerate(range(win_top + 1, win_bot - 1, 3)):
+            for i, xx in enumerate(range(x + 2, x + W - 3, 2)):
+                col = drinks[(i * 3 + row * 2 + x) % len(drinks)]
+                c.rect(xx, yy, xx + 1, yy + 2, col, kind=VENDING, ecol=col)
+            c.rect(x + 1, yy + 2, x + W - 3, yy + 3, (120, 130, 140), kind=VENDING, ecol=(150, 160, 170))  # buttons
+        c.rect(x + W - 6, win_bot + 2, x + W - 4, win_bot + 5, (40, 40, 44))  # coin slot / card reader
+        c.rect(x + 2, base - 5, x + W - 4, base - 2, (30, 30, 34))  # take-out flap
+        c.rect(x + 2, base - 5, x + W - 4, base - 4, scale(body, 0.6))
+        c.lights.append((x + W / 2, (win_top + win_bot) / 2, (200, 226, 255), self.h * 0.2))
 
     def bin(self, c: Canvas, x, rng):
-        base = int(round(self.path_y(x))) + 5
+        base = int(round(self.path_y(x))) + 4
+        m = self.ppm(base)
+        W, H = int(round(0.45 * m)), int(round(0.9 * m))
         c.z, c.t = 0.035, SOLID
-        c.rect(x, base - 6, x + 4, base, (120, 124, 128))
-        for yy in range(base - 5, base, 2):
-            c.rect(x, yy, x + 4, yy + 1, (92, 96, 100))
-        c.rect(x - 1, base - 7, x + 5, base - 6, (80, 84, 90), normal=UP)
+        for i, col in enumerate([(120, 124, 128), (70, 120, 170)]):  # burnable + bottles/cans
+            bx = x + i * (W + 1)
+            c.rect(bx, base - H, bx + W, base, col)
+            c.rect(bx + W - 1, base - H, bx + W, base, scale(col, 0.8), normal=side_normal(True))
+            c.rect(bx - 1, base - H - 1, bx + W + 1, base - H + 1, scale(col, 0.75), normal=UP)
+            c.rect(bx + 2, base - H + 3, bx + W - 2, base - H + 4, (30, 30, 34))  # slot
 
     def utility_pole(self, c: Canvas, ux):
+        """A concrete pole: 0.35 m thick, crossarms, a transformer, step bolts and the
+        yellow-black guard sleeve at the bottom."""
         h = self.h
-        c.z, c.t = 0.08, SOLID
-        wood = (112, 102, 92)
         bottom = int(round(self.path_y(ux))) + 1
-        c.rect(ux, int(h * 0.05), ux + 2, bottom, wood)
-        c.rect(ux + 1, int(h * 0.05), ux + 2, bottom, wood, normal=side_normal(True))
+        m = self.ppm(bottom)
+        wpx = max(3, int(round(0.35 * m)))
+        top = int(h * 0.04)
+        concrete = (128, 126, 122)
+        c.z, c.t = 0.08, SOLID
+        for y in range(top, bottom):
+            x0, x1 = ux, ux + wpx
+            c.rect(x0, y, x1, y + 1, concrete, normal=side_normal(False))
+            c.rect(x0 + (x1 - x0) // 2, y, x1, y + 1, concrete, normal=side_normal(True))
+        for y in range(int(h * 0.3), bottom - 30, 6):  # step bolts
+            c.rect(ux - 1, y, ux, y + 1, (70, 68, 66))
+            c.rect(ux + wpx, y + 3, ux + wpx + 1, y + 4, (70, 68, 66))
+        guard = int(round(1.3 * m))
+        for y in range(bottom - guard, bottom):
+            col = (178, 158, 92) if ((y // 3) % 2) else (66, 62, 58)
+            c.rect(ux - 1, y, ux + wpx + 1, y + 1, col)
         arms = []
-        for i, ay in enumerate((int(h * 0.09), int(h * 0.14))):
-            half = 6 - i * 2
-            c.rect(ux - half, ay, ux + half + 2, ay + 1, (70, 68, 66), normal=UP)
-            arms += [(ux - half, ay), (ux + half + 1, ay)]
-        c.rect(ux + 2, int(h * 0.18), ux + 5, int(h * 0.24), (120, 128, 122))
+        for i, ay in enumerate((int(h * 0.08), int(h * 0.135))):
+            half = int(round((0.95 - i * 0.25) * m))
+            c.rect(ux - half, ay, ux + wpx + half, ay + 1, (72, 70, 68), normal=UP)
+            c.rect(ux - half, ay + 1, ux + wpx + half, ay + 2, (52, 50, 50))
+            for ix in (ux - half, ux + wpx + half - 1):  # insulators
+                c.rect(ix, ay - 1, ix + 1, ay, (200, 200, 196))
+            arms += [(ux - half, ay - 1), (ux + wpx + half - 1, ay - 1)]
+        tw, th = int(round(0.55 * m)), int(round(1.0 * m))
+        ty = int(h * 0.19)
+        c.rect(ux + wpx, ty + 2, ux + wpx + 2, ty + 3, (60, 60, 60))
+        c.rect(ux + wpx + 2, ty, ux + wpx + 2 + tw, ty + th, (138, 146, 140), normal=side_normal(False))
+        c.rect(ux + wpx + 2 + tw // 2, ty, ux + wpx + 2 + tw, ty + th, (138, 146, 140), normal=side_normal(True))
+        c.rect(ux + wpx + 1, ty - 1, ux + wpx + 3 + tw, ty, (110, 116, 112), normal=UP)
         return arms
 
     def wires(self, c: Canvas, anchors):
