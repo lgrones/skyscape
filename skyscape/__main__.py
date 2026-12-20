@@ -68,6 +68,10 @@ SCENES = [
     ("obon", "08-14T19:45", "clear"),  # lanterns between the poles
     ("new-year", "12-31T23:59", "clear"),  # fireworks at midnight
     ("geminids", "12-14T02:00", "clear"),  # a meteor shower's night: many shooting stars
+    ("diamond-fuji", "03-16T17:56", "clear"),  # the sun sets into Fuji's summit
+    ("rainbow", "06-10T19:30", "showers"),  # rain in evening sun
+    ("moon-halo", "01-02T22:00", "thin"),  # thin cloud, bright moon
+    ("laundry-day", "05-16T11:00", "clear"),  # a sunny Saturday: futons and washing out
 ]
 
 

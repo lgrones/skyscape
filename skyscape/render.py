@@ -206,6 +206,78 @@ def _at(img, x, y):
     return img[int(np.clip(y, 0, img.shape[0] - 1)), int(np.clip(x, 0, img.shape[1] - 1))]
 
 
+def sky_directions(view, h, w):
+    """Azimuth and elevation (degrees) of every pixel: the inverse of View.place."""
+    xs = np.arange(w, dtype=np.float32)[None, :] + 0.5
+    ys = np.arange(h, dtype=np.float32)[:, None] + 0.5
+    az = np.broadcast_to(view.left + xs / view.w * view.fov, (h, w))
+    u = (view.horizon - ys) / (view.horizon - 6)
+    el = np.degrees(np.arcsin(np.clip(np.sign(u) * np.abs(u) ** (1 / 0.6), -1, 1)))
+    return az, np.broadcast_to(el, (h, w))
+
+
+def angle_to(az, el, az0, el0):
+    """Angular distance in degrees from each direction to (az0, el0)."""
+    a, e, a0, e0 = np.radians(az), np.radians(el), math.radians(az0), math.radians(el0)
+    c = np.sin(e) * math.sin(e0) + np.cos(e) * math.cos(e0) * np.cos(a - a0)
+    return np.degrees(np.arccos(np.clip(c, -1, 1)))
+
+
+RAINBOW = [(236, 70, 60), (246, 150, 60), (246, 224, 90), (110, 200, 100), (80, 170, 220), (90, 100, 210), (140, 80, 190)]
+
+
+def rainbow(img, view, s):
+    """Rain falling while the sun shines low: a rainbow 42 degrees around the point opposite
+    the sun, red outside to violet inside, one pixel per colour, faint."""
+    w = s.weather
+    el = s.sun.elevation
+    if not ((w.rain or w.precipitation > 0) and 1 < el < 40 and w.cloud_cover <= 85):
+        return
+    az, e = sky_directions(view, *img.shape[:2])
+    d = angle_to(az, e, s.sun.azimuth + 180, -el)
+    strength = 0.3 * min(1.0, (40 - el) / 10) * (1 - 0.5 * s.cloudiness)
+    for i, col in enumerate(RAINBOW):
+        lo = 42.5 - (i + 1) * (2.0 / len(RAINBOW))
+        band = (d >= lo) & (d < lo + 2.0 / len(RAINBOW))
+        img[band] = mix(img[band], np.array(col, np.float32) / 255, strength)
+
+
+def moon_halo(img, view, s):
+    """Thin high cloud on a moonlit night: a faint 22 degree ring around the moon, its inner
+    edge a touch red."""
+    m = s.moon
+    if not (s.darkness > 0.6 and m.elevation > 3 and m.fraction > 0.35 and 20 <= s.weather.cloud_cover <= 70):
+        return
+    az, e = sky_directions(view, *img.shape[:2])
+    d = angle_to(az, e, m.azimuth, m.elevation)
+    ring = (d > 21.2) & (d < 22.8)
+    inner = (d > 21.2) & (d < 21.7)
+    img[ring] = mix(img[ring], np.array([0.85, 0.88, 0.95], np.float32), 0.14 * m.fraction)
+    img[inner] = mix(img[inner], np.array([0.95, 0.75, 0.7], np.float32), 0.08)
+
+
+def diamond_fuji(out, view, s, scene):
+    """The sun setting (or rising) right into Fuji's summit: a radiant star of light on it."""
+    fx, fy = scene.fuji_summit
+    if fx < 0 or s.sun.elevation < -1 or s.weather.cloud_cover > 60:
+        return
+    x, y = view.place(s.sun)
+    if abs(x - fx) > 5 or abs(y - fy) > 4:
+        return
+    cx, cy = int(round(fx)), int(round(fy))
+    core, ray = np.array([1.0, 0.98, 0.9], np.float32), np.array([1.0, 0.9, 0.65], np.float32)
+    h, w = out.shape[:2]
+    for k in range(-9, 10):  # long rays left-right and up-down, short diagonals
+        for (dx, dy, n) in ((k, 0, 9), (0, k, 6), (k, k, 4), (k, -k, 4)):
+            if abs(k) <= n and 0 <= cy + dy < h and 0 <= cx + dx < w:
+                a = 1.0 - abs(k) / (n + 1)
+                out[cy + dy, cx + dx] = mix(out[cy + dy, cx + dx], ray, a)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if abs(dx) + abs(dy) < 2:
+                out[cy + dy, cx + dx] = core
+
+
 def sun_disc(img, view, s):
     if s.sun.elevation < -2:
         return
@@ -564,9 +636,15 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     c.t = SKY
     leaves = Canvas(width, height)
     scene.leaves = leaves
+    # laundry out on a dry, bright day, more at the weekend
+    dry = not (weather.rain or weather.snow or weather.fog) and weather.cloud_cover < 70
+    if dry and 8 <= when.hour < 16:
+        scene.laundry = 0.75 if when.weekday() >= 5 else 0.4
     scene.build(c)
     star_mask = np.zeros((height, width), bool)
     sky = paint_sky(view, s, when, seed, star_mask)
+    rainbow(sky, view, s)
+    moon_halo(sky, view, s)
     L = light_for(s, sky, scene.horizon)
 
     lit, emit, on, alt = shade(c, L)
@@ -591,6 +669,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         out = 1 - (1 - out) * (1 - bloom)
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)
+    diamond_fuji(out, view, s, scene)
     if weather.snow_depth > 0.005:  # snow overhangs the near eaves: a lip instead of the dark eave line
         for x0, x1, y, _, z in scene.eaves:
             for x in range(max(0, int(x0)), min(width, int(x1))):

@@ -65,6 +65,8 @@ PRESETS = {
     "crisp": Weather(cloud_cover=0, code=0, visibility=70000, temperature=3),
     "hot": Weather(cloud_cover=10, code=1, visibility=15000, temperature=35),
     "frost": Weather(cloud_cover=0, code=0, visibility=60000, temperature=-7),  # hoarfrost, no snow
+    "showers": Weather(cloud_cover=60, code=80, precipitation=0.3, temperature=18),  # rain in sunshine
+    "thin": Weather(cloud_cover=40, code=2),  # thin high cloud
 }
 
 

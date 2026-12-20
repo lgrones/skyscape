@@ -117,6 +117,9 @@ class Lookout:
         self.trunks = []  # kept for the live shader: x of trees that sway from a root
         self.train = None  # (canvas, y, depth) once the railway is built
         self.chimney = (-1.0, -1.0)  # top of the bathhouse chimney, where the live smoke starts
+        self.fuji_summit = (-1.0, -1.0)  # where the sun sets into the summit on Diamond Fuji days
+        self.balconies = []  # (x0, x1, rail y) on the front houses, for laundry
+        self.laundry = 0.0  # share of balconies airing laundry or futons (set from the weather)
         self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
 
     def rng(self, salt: int):
@@ -157,6 +160,7 @@ class Lookout:
         self.skyline(c)
         self.landmarks(c)
         self.city(c)
+        self.airing()
         self.treeline(c)
         self.foreground(c)
 
@@ -214,6 +218,7 @@ class Lookout:
                 continue
             tops[x] = round(self.horizon - self.h * 0.122 + float(np.interp(abs(x - cx) / sx, *self.FUJI)) * sy)
             c.rect(x, tops[x], x + 1, self.horizon + 2, rock, normal=self._slope(x, cx))
+        self.fuji_summit = (cx, float(min(tops.values())))
         # snow cap: from the outline down to the snowline
         line = self.FUJI_SNOWLINE
         for x in tops:
@@ -597,6 +602,8 @@ class Lookout:
             if balcony and f == 0:  # upper-floor balcony: a rail with posts across the front
                 by = int(top + fh) - 1
                 bx0, bx1 = int(x + bw * 0.12), int(x + bw * 0.62)
+                if base >= self.path_y(0) - 3:  # the front row: close enough for laundry
+                    self.balconies.append((bx0, bx1, by - max(1, round(0.8 * s))))
                 c.rect(bx0, by - max(1, round(0.8 * s)), bx1, by - max(1, round(0.8 * s)) + 1, scale(wall, 0.7))
                 for px_ in range(bx0, bx1, 3):
                     c.rect(px_, by - max(1, round(0.8 * s)), px_ + 1, by + 1, scale(wall, 0.7))
@@ -688,6 +695,40 @@ class Lookout:
         self.train = (tc, deck - 1 - height, z)
 
     # -- near -----------------------------------------------------------------
+
+    def airing(self):
+        """Laundry and futons on the front houses' balconies on a dry, bright day (more at
+        the weekend): a futon draped over the rail, or clothes on a pole above it. On the
+        leaves layer, so they sway in the wind; drawn before the trees, which stand in front."""
+        if self.laundry <= 0 or not self.balconies:
+            return
+        lc = self.leaves if self.leaves is not None else None
+        if lc is None:
+            return
+        rng = self.rng(31)
+        lc.t, lc.z = SOLID, 0.29
+        futons = [(236, 232, 224), (168, 194, 222), (226, 178, 188), (214, 206, 160)]
+        clothes = [(240, 238, 232), (52, 64, 110), (196, 62, 54), (232, 196, 80), (150, 190, 160), (226, 160, 170)]
+        for bx0, bx1, ry in self.balconies:
+            pick = rng.random()
+            if pick > self.laundry:
+                continue
+            if rng.random() < 0.5:  # a futon over the rail, striped by its quilting
+                fw = int(rng.integers(5, 8))
+                fx = int(bx0 + rng.integers(0, max(1, bx1 - bx0 - fw)))
+                col = futons[int(rng.integers(len(futons)))]
+                for k, y in enumerate(range(ry - 1, ry + 4)):
+                    lc.rect(fx, y, fx + fw, y + 1, scale(col, 0.92 if k % 2 else 1.0))
+            else:  # a laundry pole above the rail, clothes hanging from it
+                py_ = ry - 6
+                lc.rect(bx0, py_, bx1, py_ + 1, (150, 150, 156))
+                x = bx0 + 1
+                while x < bx1 - 1:
+                    col = clothes[int(rng.integers(len(clothes)))]
+                    w, h = (2, 3) if rng.random() < 0.6 else (2, 4)
+                    lc.rect(x, py_ + 1, x + w, py_ + 1 + h, col)
+                    x += w + int(rng.integers(1, 3))
+        lc.t = SOLID
 
     def treeline(self, c: Canvas):
         """Garden trees behind the fence, as in the concept painting: a few broad crowns
