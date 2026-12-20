@@ -241,23 +241,27 @@ class Lookout:
 
     # Tokyo Skytree measured off a photo (refs/skytree_photo.png), 34 px tall, widths x1.4
     # so it reads, rounded to odd widths around one centre column. Top to bottom:
-    # antenna, upper deck ring, antenna section, main deck, the shaft flaring to its foot.
-    SKYTREE = "1111111111" + "3" + "1111" + "3" + "55" + "333333333333" + "5555"
+    # antenna, upper deck ring, antenna section, main deck, then the shaft. The real shaft
+    # tapers too gently to show in pixels, so it steps out 3-5-7 with shorter steps toward
+    # the foot (a flare), all above the rooftops that hide the last few rows.
+    SKYTREE = "1111111111" + "3" + "1111" + "3" + "55" + "33333" + "5555" + "7777777"
 
     def skytree(self, c: Canvas, cx, base):
         white, steel = (226, 230, 240), (176, 184, 204)
         rows = self.SKYTREE
         top = base - len(rows)
+        c.t = PEAK  # tall and white: it keeps the afterglow like Fuji's snow
         for i, w in enumerate(rows):
             y, half = top + i, int(w) // 2
             for x in range(cx - half, cx + half + 1):
-                edge = x != cx
-                # the lattice reads as a darker core between two lit legs
-                col = steel if (not edge and w != "1" and i < len(rows) - 4 and rows[i] == "3" and i > 16) else white
+                edge = half > 0 and abs(x - cx) == half
+                # below the deck the lattice reads as a darker core between two lit legs
+                col = steel if (i > 16 and abs(x - cx) < half) else white
                 c.px(x, y, col, normal=side_normal(x > cx) if edge else FRONT)
             if i in (15, 16):  # main deck windows
                 for x in range(cx - 2, cx + 3):
                     c.px(x, y, (150, 160, 180), kind=WINDOW, rand=0.5, ecol=COOL) if i == 16 else None
+        c.t = SOLID
         c.px(cx, top - 1, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
         c.px(cx, top + 15, white, kind=BEACON, ecol=(255, 70, 60))
 
