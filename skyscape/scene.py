@@ -708,19 +708,24 @@ class Lookout:
             segs.append((x, y, x2, y2, w, depth))
             if depth < 3:
                 for side in (-1, 1):
-                    branch(x2, y2, ang + side * rng.uniform(0.25, 0.5), max(1, w - 1), depth + 1)
+                    # trees grow up: each fork leans back toward vertical and never droops
+                    a2 = ang + side * rng.uniform(0.25, 0.5)
+                    a2 = a2 + (math.pi / 2 - a2) * 0.2
+                    a2 = min(max(a2, math.radians(20)), math.radians(160))
+                    branch(x2, y2, a2, max(1, w - 1), depth + 1)
 
-        fork = top + height * 0.55
+        fork = top + height * 0.68  # low, so the limbs have room to rise
         for k in range(5):  # fanned across the broad crown
             u = (k - 2) / 2  # -1 .. 1
-            branch(cx, fork, math.pi / 2 - u * rng.uniform(0.8, 1.0), 2, 0)
+            # the outer limbs spread wider (about 35-40 degrees up), their forks lean upward
+            branch(cx, fork, math.pi / 2 - math.copysign(abs(u) ** 0.7, u) * rng.uniform(0.85, 0.95), 2, 0)
 
         # twigs: distance to the nearest outer branch, then the ordered dither by distance
         x0, x1, y0, y1 = int(cx - half) - 1, int(cx + half) + 2, int(top) - 1, int(fork) + 2
         gy, gx = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
         dist = np.full(gx.shape, 99.0, np.float32)
         for sx0, sy0, sx1, sy1, _, depth in segs:
-            if depth < 1:
+            if depth < 2:  # twigs only at the outer forks, where a crown is densest
                 continue
             vx, vy = sx1 - sx0, sy1 - sy0
             t = np.clip(((gx - sx0) * vx + (gy - sy0) * vy) / max(1e-3, vx * vx + vy * vy), 0, 1)
