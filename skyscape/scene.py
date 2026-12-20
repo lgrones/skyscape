@@ -236,27 +236,30 @@ class Lookout:
             c.rect(x + bw // 2, top - 3, x + bw // 2 + 1, top, scale(col, 0.85))
 
     def landmarks(self, c: Canvas):
-        c.z = 0.92
-        cx = int(self.w * 0.47)
-        self.lattice_tower(c, cx, self.horizon + 1, int(self.h * 0.27))
+        c.z = 0.78  # in front of the ridges, like the concept painting
+        self.skytree(c, round(self.w * 0.475), self.horizon + 1)
 
-    def lattice_tower(self, c: Canvas, cx, base, height):
-        red, white = (206, 82, 60), (236, 232, 226)
-        top = base - height
-        for y in range(top, base):
-            t = (y - top) / height
-            half = 0.5 + t * t * 4.5
-            band = red if ((y - top) // 4) % 2 == 0 else white
-            for x in range(int(round(cx - half)), int(round(cx + half)) + 1):
-                hollow = t > 0.45 and abs(x - cx) < half - 1 and (x + y) % 2 == 0
-                if not hollow:
-                    c.px(x, y, band, normal=side_normal(x > cx) if abs(x - cx) > half - 1 else FRONT)
-        for deck in (0.42, 0.62):
-            dy = int(top + height * deck)
-            half = 0.5 + deck * deck * 4.5 + 1
-            c.rect(cx - half, dy, cx + half + 1, dy + 1, white, normal=UP)
+    # Tokyo Skytree measured off a photo (refs/skytree_photo.png), 34 px tall, widths x1.4
+    # so it reads, rounded to odd widths around one centre column. Top to bottom:
+    # antenna, upper deck ring, antenna section, main deck, the shaft flaring to its foot.
+    SKYTREE = "1111111111" + "3" + "1111" + "3" + "55" + "333333333333" + "5555"
+
+    def skytree(self, c: Canvas, cx, base):
+        white, steel = (226, 230, 240), (176, 184, 204)
+        rows = self.SKYTREE
+        top = base - len(rows)
+        for i, w in enumerate(rows):
+            y, half = top + i, int(w) // 2
+            for x in range(cx - half, cx + half + 1):
+                edge = x != cx
+                # the lattice reads as a darker core between two lit legs
+                col = steel if (not edge and w != "1" and i < len(rows) - 4 and rows[i] == "3" and i > 16) else white
+                c.px(x, y, col, normal=side_normal(x > cx) if edge else FRONT)
+            if i in (15, 16):  # main deck windows
+                for x in range(cx - 2, cx + 3):
+                    c.px(x, y, (150, 160, 180), kind=WINDOW, rand=0.5, ecol=COOL) if i == 16 else None
         c.px(cx, top - 1, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
-
+        c.px(cx, top + 15, white, kind=BEACON, ecol=(255, 70, 60))
 
     # -- city -----------------------------------------------------------------
 
