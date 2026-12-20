@@ -125,6 +125,12 @@ ShellRoot {
                     property real storm: root.manifest?.storm ? 1 : 0
                     property real slant: root.manifest?.slant ?? 1
                     property real darkness: root.manifest?.darkness ?? 0
+                    property var train: win.front.train
+                    property point trainSize: Qt.point(root.manifest?.train_width ?? 1, root.manifest?.train_height ?? 1)
+                    property real trainY: root.manifest?.train_y ?? -100
+                    property real trainOn: root.manifest?.train_on ? 1 : 0
+                    property real trainPeriod: root.manifest?.train_period ?? 240
+                    property real trainSpeed: root.manifest?.train_speed ?? 24
                     property vector4d trunks: {
                         const t = (root.manifest?.trunks ?? []).concat([-1000, -1000, -1000, -1000]);
                         return Qt.vector4d(t[0], t[1], t[2], t[3]);

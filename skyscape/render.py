@@ -37,7 +37,7 @@ CLOUD_DARK = [(24, 30, 56), (24, 30, 56), (34, 42, 80), (76, 74, 128), (130, 96,
               (150, 150, 196), (150, 178, 222), (156, 190, 232), (160, 194, 234)]
 
 WINDOW_HOURS = [0, 1, 5, 6.5, 8, 16, 18, 22, 23, 24]
-WINDOW_SHARE = [0.3, 0.14, 0.1, 0.35, 0.12, 0.12, 0.6, 0.74, 0.48, 0.3]
+WINDOW_SHARE = [0.3, 0.14, 0.1, 0.35, 0.12, 0.2, 0.72, 0.8, 0.5, 0.3]
 
 
 def key(table, elev):
@@ -109,7 +109,7 @@ class View:
         """Toward a light in view space, plus a fill toward the viewer so fronts aren't always in shadow."""
         e = math.radians(body.elevation)
         dx = math.sin(math.radians(body.azimuth - 180)) * math.cos(e)
-        v = np.array([dx, -math.sin(e) * 1.2, 0.45], np.float32)
+        v = np.array([dx, -math.sin(e) * 1.2, 0.1], np.float32)
         return v / np.linalg.norm(v)
 
 
@@ -223,7 +223,8 @@ def cloud_speed(weather: Weather) -> float:
 
 def draw_clouds(c: Canvas, view: View, s: Sky, when: datetime, seed):
     """Draw onto a strip `view.w + 2 * CLOUD_MARGIN` wide; strip x = view x + CLOUD_MARGIN.
-    Positions follow the clock, so a strip rendered later lines up with one shifted live."""
+    Positions follow the clock, so a strip rendered later lines up with one shifted live.
+    Mostly long flat streaks; in summer some heap up into cumulus."""
     cover = 0 if s.weather.fog else s.weather.cloud_cover
     if cover < 3:
         return
@@ -231,25 +232,30 @@ def draw_clouds(c: Canvas, view: View, s: Sky, when: datetime, seed):
     rng = np.random.default_rng([seed, when.year, when.timetuple().tm_yday])
     drift = cloud_speed(s.weather) * when.timestamp() / 3600
     c.z, c.t = 1.0, CLOUD
-    pool = int(3 + view.w / 30)
+    pool = int(4 + view.w / 40)
     count = int(round(cover / 100 * pool))
-    tall = when.month in (5, 6, 7, 8, 9)  # summer cumulus towers
+    heap_share = 0.45 if when.month in (5, 6, 7, 8, 9) else 0.15
     for i in range(pool):
-        x0, base = rng.uniform(0, span), rng.uniform(view.horizon * 0.2, view.horizon * 0.58)
-        size = rng.uniform(0.7, 1.4)
-        heap = (rng.uniform(1.4, 2.6) if tall else rng.uniform(0.6, 1.2)) * size
+        x0 = rng.uniform(0, span)
+        hfrac = rng.uniform(0.06, 0.8)
+        base = view.horizon * hfrac
+        size = rng.uniform(0.7, 1.3) * (0.45 + 0.75 * (1 - hfrac))  # lower clouds are farther away
+        heaped = rng.random() < heap_share
+        length = rng.uniform(40, 130) * size * (0.6 if heaped else 1)
         if i >= count:
             continue
         cx = (x0 + drift) % span
         size *= 0.6 + 0.5 * cover / 100
-        width = rng.uniform(14, 34) * size
         puffs = []
-        for _ in range(int(3 + width / 6)):  # flat base row
-            r = rng.uniform(3, 6) * size
-            puffs.append((cx + rng.uniform(-width / 2, width / 2), base - r * 0.4, r * 1.3, r, 0.35))
-        for _ in range(int(2 + width / 9)):  # heaped top
-            r = rng.uniform(4, 8) * heap
-            puffs.append((cx + rng.uniform(-width / 3, width / 3), base - r * 0.9 - rng.uniform(0, 4) * heap, r, r, 0.3))
+        for _ in range(int(6 + length / 2.2)):  # the streak: puffs on a flat base, thickest mid-way
+            u = rng.uniform(-0.5, 0.5)
+            r = rng.uniform(2.5, 6.0) * size * (1.25 - abs(u) * 1.4)
+            puffs.append((cx + u * length, base - r * 0.75, r * 1.5, r, 0.3))
+        if heaped:
+            hx = cx + rng.uniform(-0.25, 0.25) * length
+            for _ in range(6):
+                r = rng.uniform(3, 7) * size * (1.6 if when.month in (6, 7, 8) else 1.1)
+                puffs.append((hx + rng.uniform(-length / 5, length / 5), base - r * 0.9 - rng.uniform(0, 3) * size, r, r, 0.3))
         state = rng.bit_generator.state
         for shift in (-span, 0, span):  # drawn three times so a cloud crossing the seam wraps
             rng.bit_generator.state = state
@@ -267,7 +273,14 @@ def shade_clouds(c: Canvas, s: Sky) -> np.ndarray:
         return out
     sun_dir = View.light_dir(s.sun)
     cl_dir = np.array([sun_dir[0], sun_dir[1], 0.6], np.float32)
-    cl_lam = np.clip(np.einsum("hwc,c->hw", c.nrm, cl_dir / np.linalg.norm(cl_dir)), 0, 1)
+    # one smooth normal field over each whole cloud (not one ball per puff): tops face up,
+    # flat bases face down
+    m = Image.fromarray((cloud_px * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.2))
+    m = np.asarray(m, np.float32) / 255
+    gy, gx = np.gradient(m)
+    nrm = np.dstack([-gx * 3, -gy * 3 - 0.08, np.full_like(m, 0.35)])
+    nrm /= np.linalg.norm(nrm, axis=2, keepdims=True)
+    cl_lam = np.clip(np.einsum("hwc,c->hw", nrm, cl_dir / np.linalg.norm(cl_dir)), 0, 1)
     q = steps(cl_lam * (0.35 + 0.65 * (1 - s.cloudiness)) * 1.25, 2)
     dark_c, lit_c = key(CLOUD_DARK, el), key(CLOUD_LIT, el)
     grey = 0.75 * s.cloudiness
@@ -283,7 +296,7 @@ def shade_clouds(c: Canvas, s: Sky) -> np.ndarray:
 def light_state(c: Canvas, s: Sky):
     hour, dark = s.hour, s.darkness
     share = float(np.interp(hour, WINDOW_HOURS, WINDOW_SHARE))
-    night_on = float(np.clip((dark - 0.35) / 0.3, 0, 1))
+    night_on = float(np.clip((dark - 0.25) / 0.25, 0, 1))
     k, r = c.ekind, c.erand
     out = np.zeros(k.shape, np.float32)
     out[(k == WINDOW) & (r < share)] = night_on
@@ -328,7 +341,7 @@ def shade(c: Canvas, L: Light):
     solid = (c.tag != SKY) & (c.tag != CLOUD)
 
     lam = np.clip(np.einsum("hwc,c->hw", n, L.sun_dir), 0, 1) * L.sun_vis * c.sun
-    shadecol = c.occ[..., None] * L.sky_light + steps(lam, 2)[..., None] * L.sun_col * 0.85
+    shadecol = c.occ[..., None] * L.sky_light + steps(lam, 1)[..., None] * L.sun_col * 0.85
     if s.moon.elevation > 0 and el < -4:
         mlam = np.clip(np.einsum("hwc,c->hw", n, View.light_dir(s.moon)), 0, 1)
         moon = steps(mlam, 2) * 0.16 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
@@ -381,9 +394,10 @@ def shade(c: Canvas, L: Light):
     # haze toward the horizon colour, stronger in fog and rain
     haze_k = 0.7 + (0.2 if weather.fog else 0) + (0.12 * weather.intensity if (weather.rain or weather.snow) else 0)
     haze = np.clip((c.depth - 0.12) / 0.88, 0, 1) ** (0.7 if weather.fog else 2.4) * haze_k
-    haze = (steps(haze, 8) * solid)[..., None]
-    lit = mix(lit, np.broadcast_to(L.haze_col, lit.shape), haze)
-    alt = mix(alt, np.broadcast_to(L.haze_col, alt.shape), haze)
+    haze = (steps(haze, 5) * solid)[..., None]
+    hc = L.haze_col if L.haze_col.shape[0] == c.w else L.haze_col.mean(0)  # sprites take the average
+    lit = mix(lit, np.broadcast_to(hc, lit.shape), haze)
+    alt = mix(alt, np.broadcast_to(hc, alt.shape), haze)
     return lit, emit, on, alt
 
 
@@ -396,8 +410,9 @@ class Layers:
     base: np.ndarray  # (h, w, 4) sky and scene; alpha 1 where the scene covers the sky
     clouds: np.ndarray  # (h, w + 2 * CLOUD_MARGIN, 4), wraps horizontally
     leaves: np.ndarray  # (h, w, 4) framing-tree foliage, swayed live
-    fx: np.ndarray  # (h, w, 4) uint8: kind, random, light level, sky flag
+    fx: np.ndarray  # (h, w, 4) uint8: kind, random, light level, depth level
     alt: np.ndarray  # (h, w, 3) light-emitting pixels with their light toggled
+    train: np.ndarray  # (th, tw, 4) the train sprite, run along the viaduct live
     params: dict
 
 
@@ -429,6 +444,10 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         out = 1 - (1 - out) * (1 - bloom)
     base = np.dstack([np.clip(out, 0, 1), (~sky_px).astype(np.float32)])
 
+    tc, train_y, train_z = scene.train
+    tlit, _, _, _ = shade(tc, L)
+    train = np.dstack([np.clip(tlit, 0, 1), np.ones(tc.tag.shape, np.float32)])
+
     llit, _, _, _ = shade(leaves, L)
     leaf_px = leaves.tag != SKY
     leaf_rgba = np.dstack([np.clip(llit, 0, 1) * leaf_px[..., None], leaf_px.astype(np.float32)])
@@ -449,8 +468,11 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     if weather.rain:
         kind[c.puddle] = FX_PUDDLE
         kind[(c.tag == GROUND) & ~c.puddle] = FX_GROUND
-    fx = np.dstack([kind, (c.erand * 255).astype(np.uint8), (on * 255).astype(np.uint8),
-                    np.where(sky_px, 255, 0).astype(np.uint8)])  # alpha: sky shows here
+    # alpha: how far back a pixel is, so live layers know what they may cover
+    # 255 sky, 170 behind the train, 85 behind the tree row, 0 in front
+    depth_level = np.where(sky_px, 255, np.where(c.depth > train_z + 0.001, 170,
+                                                 np.where(c.depth > scene.bush_depth, 85, 0))).astype(np.uint8)
+    fx = np.dstack([kind, (c.erand * 255).astype(np.uint8), (on * 255).astype(np.uint8), depth_level])
     fx[..., 1][kind == FX_STAR] = np.random.default_rng(seed).integers(0, 256, int((kind == FX_STAR).sum()), dtype=np.uint8)
     params = {
         "time": when.timestamp(),
@@ -463,23 +485,54 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "slant": 1 if (weather.wind_direction % 360) > 180 else -1,
         "darkness": s.darkness,
         "trunks": scene.trunks,
+        "train_y": int(train_y),
+        "train_on": not (1 <= when.hour < 5),
+        "train_period": TRAIN_PERIOD,
+        "train_speed": TRAIN_SPEED,
         "precip_color": [0.7, 0.76, 0.88],
     }
-    return Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), params)
+    return Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), train, params)
+
+
+TRAIN_PERIOD = 240.0  # seconds between trains; divides an hour so the live clock can wrap
+TRAIN_SPEED = 24.0  # art px per second
+
+
+def train_x(t: float, width: int, length: int) -> float | None:
+    """Left edge of the train at clock second t (wrapped to the hour), or None between runs.
+    Trains alternate direction; the live shader uses the same timetable."""
+    tt = t % TRAIN_PERIOD
+    run = (width + length) / TRAIN_SPEED
+    if tt > run:
+        return None
+    leftward = int(t // TRAIN_PERIOD) % 2 == 1
+    return width - TRAIN_SPEED * tt if leftward else -length + TRAIN_SPEED * tt
 
 
 def composite(layers: Layers, cloud_shift: float = 0.0) -> np.ndarray:
     """Flatten the layers the way the live wallpaper does at the moment of rendering."""
-    base, clouds = layers.base, layers.clouds
+    base, clouds, fx = layers.base, layers.clouds, layers.fx
     h, w = base.shape[:2]
     m = layers.params["cloud_margin"]
     xs = (np.arange(w) + m - int(round(cloud_shift))) % clouds.shape[1]
     cl = clouds[:, xs]
     out = base[..., :3].copy()
-    sky = base[..., 3] < 0.5
+    level = fx[..., 3]
+    sky = level == 255
     out[sky] = mix(out[sky], cl[sky][:, :3], cl[sky][:, 3:4])
+    tx = train_x(layers.params["time"] % 3600, w, layers.train.shape[1]) if layers.params["train_on"] else None
+    if tx is not None:
+        th, tw = layers.train.shape[:2]
+        ty = layers.params["train_y"]
+        for i in range(tw):
+            x = int(tx) + i
+            if 0 <= x < w:
+                for j in range(th):
+                    if level[ty + j, x] >= 170:
+                        out[ty + j, x] = layers.train[j, i, :3]
     lv = layers.leaves
-    out = mix(out, lv[..., :3], lv[..., 3:4])
+    behind = (level >= 85)[..., None]
+    out = np.where(behind, mix(out, lv[..., :3], lv[..., 3:4]), out)
     return out
 
 

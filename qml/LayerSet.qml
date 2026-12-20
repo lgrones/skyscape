@@ -5,13 +5,14 @@ Item {
     id: set
 
     property string dir: ""
-    readonly property bool ready: dir !== "" && [base, clouds, leaves, fx, alt].every(i => i.status === Image.Ready)
+    readonly property bool ready: dir !== "" && [base, clouds, leaves, fx, alt, train].every(i => i.status === Image.Ready)
 
     property alias base: base
     property alias clouds: clouds
     property alias leaves: leaves
     property alias fx: fx
     property alias alt: alt
+    property alias train: train
 
     component Layer: Image {
         visible: false
@@ -26,4 +27,5 @@ Item {
     Layer { id: leaves; source: set.dir ? `file://${set.dir}/leaves.png` : "" }
     Layer { id: fx; source: set.dir ? `file://${set.dir}/fx.png` : "" }
     Layer { id: alt; source: set.dir ? `file://${set.dir}/alt.png` : "" }
+    Layer { id: train; source: set.dir ? `file://${set.dir}/train.png` : "" }
 }

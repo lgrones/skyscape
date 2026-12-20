@@ -36,6 +36,7 @@ def write(layers: Layers, layout: Layout, scale: int) -> None:
     _png(layers.leaves, folder / "leaves.png", "RGBA")
     _png(layers.fx, folder / "fx.png", "RGBA")
     _png(layers.alt, folder / "alt.png", "RGB")
+    _png(layers.train, folder / "train.png", "RGBA")
     h, w = layers.base.shape[:2]
     manifest = {
         "dir": str(folder),
@@ -46,6 +47,8 @@ def write(layers: Layers, layout: Layout, scale: int) -> None:
         "monitors": {name: [x // scale, mw // scale] for name, x, mw in layout.monitors},
         **layers.params,
         "rendered_at": time.time(),
+        "train_width": layers.train.shape[1],
+        "train_height": layers.train.shape[0],
     }
     tmp = MANIFEST.with_suffix(".tmp")
     tmp.write_text(json.dumps(manifest))

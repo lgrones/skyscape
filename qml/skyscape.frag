@@ -23,6 +23,11 @@ layout(std140, binding = 0) uniform buf {
     float slant;       // -1 or 1
     float darkness;    // 0 day .. 1 night
     vec4 trunks;       // x of framing-tree roots, -1000 when unused
+    vec2 trainSize;    // sprite size
+    float trainY;      // sprite top in the panorama
+    float trainOn;     // 0 at night when the line sleeps
+    float trainPeriod; // seconds between trains (divides an hour)
+    float trainSpeed;  // art px per second
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -30,6 +35,7 @@ layout(binding = 2) uniform sampler2D clouds;
 layout(binding = 3) uniform sampler2D leaves;
 layout(binding = 4) uniform sampler2D fx;
 layout(binding = 5) uniform sampler2D alt;
+layout(binding = 6) uniform sampler2D train;
 
 vec4 texel(sampler2D t, vec2 size, vec2 p) {
     return texture(t, (floor(p) + 0.5) / size);
@@ -57,7 +63,9 @@ void main() {
     vec2 p = sp + vec2(offsetX, 0.0);
     vec3 col = texel(base, panoSize, p).rgb;
     vec4 f = texel(fx, panoSize, p);
-    bool sky = f.a > 0.5;
+    bool sky = f.a > 0.9;          // depth levels: 1 sky, .67 behind the train, .33 behind the trees
+    bool behindTrain = f.a > 0.6;
+    bool behindTrees = f.a > 0.25;
     int kind = int(f.r * 255.0 + 0.5);
     float rnd = f.g;
     float lvl = f.b;
@@ -100,10 +108,23 @@ void main() {
         col *= g > 0.94 ? 1.22 : 1.0;
     }
 
+    // the train runs along the viaduct, alternating direction (same timetable as render.py)
+    if (trainOn > 0.5 && behindTrain && p.y >= trainY && p.y < trainY + trainSize.y) {
+        float tt = mod(time, trainPeriod);
+        bool leftward = mod(floor(time / trainPeriod), 2.0) > 0.5;
+        float x0 = leftward ? panoSize.x - trainSpeed * tt : -trainSize.x + trainSpeed * tt;
+        x0 = floor(x0);
+        float u = p.x - x0;
+        if (u >= 0.0 && u < trainSize.x) {
+            vec4 t = texel(train, trainSize, vec2(u, p.y - trainY));
+            col = mix(col, t.rgb, t.a);
+        }
+    }
+
     // framing-tree foliage sways in blocks, more toward the branch tips
     float d = min(min(abs(p.x - trunks.x), abs(p.x - trunks.y)), min(abs(p.x - trunks.z), abs(p.x - trunks.w)));
     float reach = clamp(d / 45.0, 0.3, 1.0);
-    float amp = clamp(0.5 + wind / 16.0, 0.5, 3.0) * reach;
+    float amp = clamp(0.35 + wind / 22.0, 0.35, 2.0) * reach;
     vec2 blk = floor(vec2(p.x / 10.0, p.y / 6.0));
     float gust = 0.65 + 0.35 * sin(time * 0.21) * sin(time * 0.33 + 1.7);
     float ph = time * (1.1 + 0.15 * sin(blk.y)) + blk.x * 0.55 + blk.y * 0.8;
@@ -111,8 +132,9 @@ void main() {
     float dy = floor(0.35 * amp * gust * sin(ph * 1.3 + 2.0) + 0.5);
     vec4 lv = texel(leaves, panoSize, p - vec2(dx, dy));
     if (lv.a < 0.5)
-        lv = texel(leaves, panoSize, p);  // keep the pads whole where a block slid away
-    col = mix(col, lv.rgb, lv.a);
+        lv = texel(leaves, panoSize, p);  // keep the crowns whole where a block slid away
+    if (behindTrees)
+        col = mix(col, lv.rgb, lv.a);
 
     // rain puddles ripple, drops splash on the path
     if (rain > 0.0) {

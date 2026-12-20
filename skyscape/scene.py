@@ -1,13 +1,13 @@
-"""Lookout over the city: a paved path and railing up front, tree tops on the
-slope below, a city of districts (river, parks, an elevated railway,
-landmarks), and a hazy skyline under distant mountains.
+"""Lookout over the city at the height of the rooftops: a low fence and a thin path
+up front, a dark row of trees, then houses that shrink row by row toward a few
+mid-rise blocks, a lattice tower, layered hills and a snow-capped volcano. An
+elevated railway crosses the middle; its train is a separate sprite so the live
+wallpaper can run it.
 
 Built back to front on a canvas of 320 x 180 per screen. Heights are fractions
-of the canvas height; framing (pole, lamp, canopy, props) is chosen per screen
-so a three-screen panorama doesn't repeat itself.
+of the canvas height.
 """
 
-import itertools
 import math
 from datetime import datetime
 
@@ -17,10 +17,13 @@ from .canvas import (
     BEACON, FOLIAGE, FRONT, GLASS, GROUND, LAMP, SIGN, SOLID, UP, VENDING, WATER, WINDOW, WIRE, Canvas, norm,
 )
 
-EYE = 3.0  # meters: the viewer stands a little above the path, at the lookout steps
+EYE = 4.2  # meters: the viewer's eye above the path, which sets the scale of everything on it
 
 WARM_WALLS = [(236, 222, 200), (228, 208, 190), (240, 230, 214), (226, 200, 196), (232, 216, 188)]
 COOL_WALLS = [(214, 220, 230), (200, 206, 214), (222, 226, 232), (190, 200, 210), (236, 236, 236)]
+HOUSE_ROOFS = [(84, 88, 104), (72, 78, 96), (96, 92, 100), (78, 84, 92), (110, 84, 76), (70, 92, 96), (120, 108, 100)]
+HOUSE_WALLS = [(236, 226, 210), (220, 206, 190), (206, 200, 204), (226, 214, 196), (196, 184, 172), (214, 210, 200),
+               (230, 220, 222), (184, 176, 170)]
 ROOFS = [(112, 122, 136), (96, 104, 122), (146, 100, 88), (90, 122, 118), (152, 152, 156), (128, 116, 110)]
 TOWERS = [(232, 234, 238), (204, 214, 226), (182, 198, 216), (236, 226, 212), (214, 214, 220), (198, 204, 200)]
 WARM = (255, 212, 140)
@@ -70,18 +73,19 @@ class Lookout:
         self.seed = seed
         self.screen = screen
         self.screens = max(1, round(width / screen))
-        self.horizon = round(height * 0.655)
-        self.rail_top = round(height * 0.79)
-        self.focal = []  # x of landmarks the framing should keep clear
-        self.leaves = None  # optional separate Canvas for the framing trees' foliage
-        self.trunks = []  # x of each framing tree's root
-        self.rows = 7
+        self.horizon = round(height * 0.6)
+        self.rows = 9
+        self.leaves = None  # optional separate Canvas for the tree row, swayed live
+        self.trunks = []  # kept for the live shader: x of trees that sway from a root
+        self.train = None  # (canvas, y, depth) once the railway is built
+        self.bush_depth = 0.3
 
     def rng(self, salt: int):
         return np.random.default_rng([self.seed, salt])
 
+
     def path_y(self, x):
-        return self.rail_top + 17 + 3.2 * math.sin(2 * math.pi * x / (self.screen * 1.7) + 0.9)
+        return round(self.h * 0.955)
 
     def ppm(self, y):
         """Pixels per meter for something standing on the ground at screen row y: the
@@ -89,78 +93,94 @@ class Lookout:
         map to distance and every prop gets the same real-world scale."""
         return max(1.0, (y - self.horizon) / EYE)
 
+
     def rail_y(self, x):
         """Top of the railing, 1.1 m above the curb."""
         y = self.path_y(x)
         return y - 1.1 * self.ppm(y)
 
+
     def row_base(self, r):
-        return round(lerp(self.horizon + 2, self.h * 0.86, (r / (self.rows - 1)) ** 1.15))
+        return round(lerp(self.horizon + 1, self.h * 0.92, (r / (self.rows - 1)) ** 2.0))
+
+    def row_scale(self, r):
+        return lerp(0.3, 2.6, (r / (self.rows - 1)) ** 1.8)
 
     def district(self, x):
         """0..1: low residential near 0, denser mixed city near 1; < -0.6 is park."""
         s = self.seed
         return math.sin(x * 0.021 + s) * 0.6 + math.sin(x * 0.0071 + 2 * s) * 0.5 + math.sin(x * 0.043 + s * 3) * 0.2
 
+
     def build(self, c: Canvas):
-        self.mountains(c)
+        self.hills(c)
+        self.volcano(c)
         self.skyline(c)
-        river = self.river_path()
-        self.river(c, river)
-        self.city(c, river)
         self.landmarks(c)
-        self.slope(c)
+        self.city(c)
+        self.treeline(c)
         self.foreground(c)
 
     # -- far ----------------------------------------------------------------
 
-    def mountains(self, c: Canvas):
+    def hills(self, c: Canvas):
         rng = self.rng(9)
-        c.z, c.t = 0.995, SOLID
-        waves = [(rng.uniform(0.004, 0.012), rng.uniform(0, 6), rng.uniform(4, 9)) for _ in range(3)]
-        ridge = []
-        for x in range(self.w):
-            y = self.horizon - 3 - sum(a * (0.5 + 0.5 * math.sin(x * f + p)) for f, p, a in waves)
-            ridge.append(y)
-            c.rect(x, y, x + 1, self.horizon + 3, (150, 160, 182), normal=norm((math.cos(x * 0.05) * 0.5, -0.5, 0.7)))
-        if self.month in (11, 12, 1, 2, 3, 4):
-            line = min(ridge) + 4
-            for x, y in enumerate(ridge):
-                if y < line:
-                    c.rect(x, y, x + 1, line, (236, 240, 246), normal=UP)
+        for layer, (z, amp, col) in enumerate(((0.997, 7, (150, 156, 190)), (0.99, 4, (132, 140, 176)))):
+            c.z, c.t = z, SOLID
+            waves = [(rng.uniform(0.004, 0.02), rng.uniform(0, 6), rng.uniform(0.4, 1.0) * amp) for _ in range(3)]
+            for x in range(self.w):
+                y = self.horizon + 1 - layer * 1.5 - sum(a * (0.5 + 0.5 * math.sin(x * f + p)) for f, p, a in waves)
+                slope = sum(a * f * math.cos(x * f + p) for f, p, a in waves)
+                c.rect(x, y, x + 1, self.horizon + 4, col, normal=norm((-slope * 3, -0.5, 0.8)))
+
+    def volcano(self, c: Canvas):
+        """A lone snow-capped cone on the far right, like the one in every Kanto sunset."""
+        cx = self.w * (0.83 if self.screens >= 3 else 0.75)
+        height, half, crater = self.h * 0.15, self.screen * 0.3, 3.5
+        snow_share = 0.07 if self.month in (7, 8, 9) else 0.22 if self.month in (6, 10) else 0.42
+        rng = self.rng(8)
+        c.z, c.t = 0.9, SOLID  # nearer than its distance, or the haze swallows it
+        rock, snow = (118, 120, 160), (236, 238, 248)
+        jag = [rng.uniform(-1.5, 1.5) for _ in range(int(half * 2) + 2)]
+        for i, x in enumerate(range(int(cx - half), int(cx + half) + 1)):
+            d = max(0.0, abs(x - cx) - crater) / (half - crater)
+            if d >= 1:
+                continue
+            top = self.horizon + 1 - height * (1 - d) ** 1.9
+            right = x > cx
+            n = side_normal(right)
+            n = norm((n[0] * 0.7, -0.45, 0.6))
+            c.rect(x, top, x + 1, self.horizon + 2, rock, normal=n)
+            depth = height * snow_share * (1 - d * 1.1) + jag[i] * 2 + (3 if (x // 3) % 3 == 0 else 0) * (1 - d)
+            if depth > 0:
+                c.rect(x, top, x + 1, top + max(1, depth), snow, normal=n)
 
     def skyline(self, c: Canvas):
         rng = self.rng(1)
         w, base = self.w, self.horizon + 1
-        c.z, c.t = 0.96, SOLID
+        c.z, c.t = 0.93, SOLID
         x = 0
         while x < w:  # low far fabric
             bw = int(rng.integers(3, 8))
-            c.rect(x, base - rng.integers(2, 5), x + bw, base + 6, TOWERS[rng.integers(len(TOWERS))])
+            c.rect(x, base - rng.integers(1, 4), x + bw, base + 6, TOWERS[rng.integers(len(TOWERS))])
             x += bw
-        # one or two clusters per screen; one screen gets the real downtown
-        downtown = int(rng.integers(self.screens))
         self.clusters = []
         for i in range(self.screens):
             for _ in range(int(rng.integers(1, 3))):
-                cx = (i + rng.uniform(0.15, 0.85)) * self.screen
-                peak = 1.0 if i == downtown and not self.clusters_on(i) else rng.uniform(0.25, 0.65)
-                self.clusters.append((cx, rng.uniform(0.05, 0.1) * self.screen * (1 + peak), peak))
+                self.clusters.append(((i + rng.uniform(0.1, 0.9)) * self.screen, rng.uniform(0.04, 0.08) * self.screen,
+                                      rng.uniform(0.15, 0.4)))
         towers = []
         x = float(rng.integers(0, 4))
         while x < w:
-            tw = int(rng.integers(3, 9))
+            tw = int(rng.integers(4, 9))
             near = max(p * math.exp(-(((x - cx) / sd) ** 2)) for cx, sd, p in self.clusters)
-            th = int(4 + rng.uniform(0.3, 1.0) * (6 + 44 * near))
-            if near > 0.12 or rng.random() < 0.3:
+            th = int(3 + rng.uniform(0.4, 1.0) * (5 + 40 * near))
+            if near > 0.1 and rng.random() < 0.6:
                 towers.append((x, tw, th))
-            x += tw + rng.integers(0, 3)
+            x += tw + rng.integers(2, 9)
         towers.sort(key=lambda t: t[2])
         for x, tw, th in towers:
             self.tower(c, int(x), base, tw, th, rng)
-
-    def clusters_on(self, i):
-        return any(i * self.screen <= cx < (i + 1) * self.screen and p == 1.0 for cx, _, p in self.clusters)
 
     def tower(self, c: Canvas, x, base, tw, th, rng):
         col = TOWERS[rng.integers(len(TOWERS))]
@@ -191,26 +211,11 @@ class Lookout:
         elif rng.random() < 0.4:
             c.rect(x + 1, top - 1, x + tw - 1, top, scale(col, 0.85), normal=UP)
 
+
     def landmarks(self, c: Canvas):
-        base = self.horizon + 1
-        order = sorted(self.clusters, key=lambda t: -t[2])
-        c.z = 0.95
-        lx = int(order[0][0] + self.screen * 0.07)
-        self.lattice_tower(c, lx, base, int(self.h * 0.27))
-        self.focal += [lx, order[0][0]]
-        if self.screens >= 2 and len(order) > 1:
-            nx = int(order[1][0] - self.screen * 0.05)
-            self.needle_tower(c, nx, base, int(self.h * 0.42))
-            self.focal.append(nx)
-        if self.screens >= 3:
-            rng = self.rng(7)
-            fx = (int(rng.integers(self.screens)) + 0.6) * self.screen
-            c.z = 0.78
-            self.ferris_wheel(c, fx, self.row_base(2) - 1, 13)
-            self.focal.append(fx)
-            dx = (fx + self.screen * 1.3) % self.w
-            c.z = 0.9
-            self.dome(c, dx, self.row_base(0) + 1)
+        c.z = 0.92
+        cx = int(self.w * 0.47)
+        self.lattice_tower(c, cx, self.horizon + 1, int(self.h * 0.27))
 
     def lattice_tower(self, c: Canvas, cx, base, height):
         red, white = (206, 82, 60), (236, 232, 226)
@@ -229,112 +234,43 @@ class Lookout:
             c.rect(cx - half, dy, cx + half + 1, dy + 1, white, normal=UP)
         c.px(cx, top - 1, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
 
-    def needle_tower(self, c: Canvas, cx, base, height):
-        steel = (214, 218, 224)
-        top = base - height
-        for y in range(top, base):
-            t = (y - top) / height
-            half = 0.5 + t * 1.6
-            c.rect(cx - half, y, cx + half + 1, y + 1, steel)
-            c.rect(cx + half, y, cx + half + 1, y + 1, steel, normal=side_normal(True))
-        for deck, r in ((0.32, 3), (0.5, 4)):
-            dy = int(top + height * deck)
-            c.rect(cx - r, dy, cx + r + 1, dy + 2, (190, 198, 210))
-            c.rect(cx - r + 1, dy, cx + r, dy + 1, (120, 140, 170), kind=WINDOW, rand=0.0, ecol=COOL)
-        c.rect(cx, top - 8, cx + 1, top, (150, 150, 156))
-        c.px(cx, top - 9, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
 
-    def ferris_wheel(self, c: Canvas, cx, base, r):
-        steel = (226, 226, 230)
-        cy = base - r - 3
-        colors = [(255, 110, 120), (120, 200, 255), (255, 220, 110), (150, 255, 170)]
-        for a in range(0, 360, 4):
-            x, y = cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a))
-            c.px(round(x), round(y), steel)
-        for i, a in enumerate(range(0, 360, 30)):
-            ex, ey = cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a))
-            c.line([(cx, cy), (ex, ey)], scale(steel, 0.85))
-            col = colors[i % len(colors)]
-            c.px(round(ex), round(ey) + 1, col, kind=SIGN, rand=0.0, ecol=col)
-        c.line([(cx, cy), (cx - 5, base)], scale(steel, 0.8))
-        c.line([(cx, cy), (cx + 5, base)], scale(steel, 0.8))
+    # -- city -----------------------------------------------------------------
 
-    def dome(self, c: Canvas, cx, base):
-        c.blob(cx, base, 15, 7, (232, 234, 238), flat_below=base)
-        c.rect(cx - 15, base - 1, cx + 16, base + 1, (180, 186, 196))
-
-    # -- middle ---------------------------------------------------------------
-
-    def river_path(self):
-        rng = self.rng(5)
-        x0 = (int(rng.integers(self.screens)) + rng.uniform(0.25, 0.75)) * self.screen
-        bend, drift = rng.uniform(8, 18), rng.uniform(-30, 30)
-        pts = []
-        for i in range(41):
-            t = i / 40
-            y = lerp(self.horizon + 2, self.h * 0.83, t ** 1.2)
-            x = x0 + math.sin(t * 3.3) * bend + drift * t
-            pts.append((x, y, 1.2 + 15 * t ** 1.4, t))
-        return pts
-
-    def river(self, c: Canvas, pts):
-        c.t = WATER
-        for (x0, y0, w0, t0), (x1, y1, w1, t1) in zip(pts, pts[1:]):
-            c.z = lerp(0.9, 0.5, t1)
-            c.poly([(x0 - w0, y0), (x0 + w0, y0), (x1 + w1, y1 + 1), (x1 - w1, y1 + 1)], (90, 110, 130), normal=UP)
-        c.t = SOLID
-        for t in (0.35, 0.7):  # bridges
-            x, y, w, _ = pts[int(t * 40)]
-            c.z = lerp(0.88, 0.5, t) - 0.01
-            c.rect(x - w - 3, y, x + w + 4, y + 1 + t * 2, (170, 168, 164), normal=UP)
-            for lx in range(int(x - w), int(x + w), 5):
-                c.px(lx, y - 1, (120, 110, 90), kind=LAMP, rand=0.0, ecol=(255, 186, 110))
-
-    def river_half_width(self, pts, y):
-        for x, py, w, _ in pts:
-            if py >= y:
-                return x, w
-        return None, 0
-
-    def city(self, c: Canvas, river):
+    def city(self, c: Canvas):
         rng = self.rng(2)
         leaves = season_leaves(self.month) or [(84, 92, 80)]
+        rail_row = 5
+        c.z, c.t = 0.7, SOLID  # streets and gardens showing between the houses
+        c.rect(0, self.horizon + 3, self.w, self.path_y(0), (88, 84, 92), normal=norm((0, -0.6, 0.8)), occ=0.75)
         for r in range(self.rows):
-            t = r / (self.rows - 1)
             base = self.row_base(r)
-            s = lerp(0.35, 1.0, t)
-            c.z = lerp(0.88, 0.5, t)
-            rx, rw = self.river_half_width(river, base)
-            x = -int(rng.integers(0, 6))
+            s = self.row_scale(r)
+            c.z = lerp(0.85, 0.3, (r / (self.rows - 1)) ** 0.8)
+            x = -int(rng.integers(0, int(8 * s) + 2))
             while x < self.w:
-                bw = int(rng.uniform(5, 13) * s) + 2
-                if rx is not None and x + bw > rx - rw - 1 and x < rx + rw + 1:
-                    x = int(rx + rw + 2)  # keep the river bank clear
-                    continue
+                bw = int(rng.uniform(6, 15) * s) + 2
                 d = self.district(x)
-                if d < -0.85 and 1 <= r <= 4:  # small park: trees instead of buildings
-                    c.t = FOLIAGE
-                    rr = 2 + 3 * s
-                    c.blob(x + bw / 2, base - rr * 0.7, rr * 1.4, rr, LEAVES[rng.integers(len(LEAVES))], rng, ragged=0.6)
-                    c.t = SOLID
+                bh = int(rng.uniform(4.5, 6.2) * s) + 2
+                if r <= 5 and rng.random() < 0.03 + 0.08 * max(0, d):
+                    self.block(c, x, base, int(bw * 1.1), int(bh * rng.uniform(2.2, 3.4)), s, rng)
+                elif s >= 1.15:
+                    self.house(c, x, base, bw, bh, s, rng)
                 else:
-                    bh = int(rng.uniform(3, 9 + 5 * max(0, d)) * s) + 2
-                    if rng.random() < 0.06 + 0.12 * max(0, d):
-                        bh = int(bh * rng.uniform(1.8, 2.6))  # apartment block
-                    self.building(c, x, base, bw, bh, s, rng, warm=d < 0.1)
-                x += bw + (1 if rng.random() < 0.25 else 0)
-            for lx in range(int(rng.integers(0, 10)), self.w, int(rng.integers(9, 16))):
-                c.px(lx, base, (120, 110, 90), kind=LAMP, rand=rng.random(), ecol=(255, 176, 96))
-            c.t = FOLIAGE
-            for _ in range(int(self.w / 40)):
-                tx = rng.uniform(0, self.w)
-                rr = 1.5 + 2.5 * s
+                    self.building(c, x, base, bw, bh, s, rng, warm=d < 0.3)
+                x += bw + int(rng.integers(0, 2 + int(s * 2)))
+            c.t = FOLIAGE  # garden trees between the houses
+            for _ in range(int(self.w / 45)):
+                tx, rr = rng.uniform(0, self.w), 1.5 + 2.2 * s
                 c.blob(tx, base - rr * 0.6, rr * 1.2, rr, leaves[rng.integers(len(leaves))], rng, ragged=0.5)
             c.t = SOLID
+            if r == rail_row:
+                self.railway(c, base, s)
 
     def building(self, c: Canvas, x, base, bw, bh, s, rng, warm=True):
+        """A far house or shop, a few pixels big."""
         wall = (WARM_WALLS if warm else COOL_WALLS)[rng.integers(5)]
-        roof = ROOFS[rng.integers(len(ROOFS))]
+        roof = HOUSE_ROOFS[rng.integers(len(HOUSE_ROOFS))]
         top = base - bh
         right = x + bw / 2 < self.w / 2
         c.rect(x, top, x + bw, base, wall)
@@ -342,180 +278,198 @@ class Lookout:
         if sw:
             sx = x + bw - sw if right else x
             c.rect(sx, top, sx + sw, base, wall, normal=side_normal(right))
-        pitched = warm and bh < 9 * s + 3 and rng.random() < 0.7
-        if pitched:
-            rh = max(1, round(2.5 * s))
-            mid = x + bw / 2
-            c.poly([(x - 1, top), (mid, top - rh), (mid, top)], roof, normal=norm((-0.5, -0.7, 0.5)))
-            c.poly([(mid, top - rh), (x + bw, top), (mid, top)], roof, normal=norm((0.5, -0.7, 0.5)))
-            c.rect(x - 1, top, x + bw + 1, top + 1, scale(roof, 0.8))
-        else:
-            rh = max(1, round(1.6 * s))
-            c.rect(x, top - rh, x + bw, top, scale(wall, 1.04), normal=UP)
-            if bw > 5 and rng.random() < 0.4:
-                ux = x + int(rng.integers(1, bw - 2))
-                c.rect(ux, top - rh - 1, ux + 2, top - rh + 1, (170, 170, 172), normal=UP)
+        rh = max(1, round(2.2 * s))
+        c.poly([(x - 1, top), (x + bw * 0.3, top - rh), (x + bw * 0.7, top - rh), (x + bw + 1, top)], roof,
+               normal=norm((0, -0.8, 0.5)))
         if bh >= 4:
-            step = 2 if s < 0.7 else 3
-            for wy in range(top + 1, base - 1, step):
-                for wx in range(x + 1, x + bw - 1, step):
-                    if rng.random() < 0.75:
-                        c.px(wx, wy, scale(wall, 0.72), kind=WINDOW, rand=rng.random(), ecol=WARM if rng.random() < 0.7 else COOL)
-        if s > 0.6 and rng.random() < 0.12:
-            sx = x + (bw - 1 if right else 0)
-            col = [(220, 70, 60), (240, 200, 70), (236, 230, 220)][rng.integers(3)]
-            c.rect(sx, top + 1, sx + 1, top + 1 + min(3, max(2, bh // 3)), col, kind=SIGN, rand=rng.random(), ecol=scale(col, 0.85))
+            for wy in range(top + 1, base - 1, 2):
+                for wx in range(x + 1, x + bw - 1, 2):
+                    if rng.random() < 0.6:
+                        c.px(wx, wy, scale(wall, 0.72), kind=WINDOW, rand=rng.random(), ecol=WARM if rng.random() < 0.8 else COOL)
+
+    def house(self, c: Canvas, x, base, bw, bh, s, rng):
+        """A near two-storey house: hip roof with an eave, window pairs, a door."""
+        wall = HOUSE_WALLS[rng.integers(len(HOUSE_WALLS))]
+        roof = HOUSE_ROOFS[rng.integers(len(HOUSE_ROOFS))]
+        if rng.random() < 0.3:
+            bh = int(bh * 0.62)  # single storey
+        top = base - bh
+        right = x + bw / 2 < self.w / 2
+        c.rect(x, top, x + bw, base, wall)
+        sw = max(1, round(bw * 0.14))
+        sx = x + bw - sw if right else x
+        c.rect(sx, top, sx + sw, base, wall, normal=side_normal(right))
+        floors = 2 if bh > 3.5 * s else 1
+        fh = bh / floors
+        if floors == 2:  # band between the floors
+            c.rect(x, top + fh, x + bw, top + fh + 1, scale(wall, 0.86), normal=UP)
+        ww, wh = max(2, round(1.6 * s)), max(2, round(1.5 * s))
+        for f in range(floors):
+            wy = int(top + f * fh + fh * 0.35)
+            n = max(1, int((bw - 3) / (ww + 3)))
+            for i in range(n):
+                wx = int(x + 2 + i * (bw - 4) / n + ((bw - 4) / n - ww) / 2)
+                if f == floors - 1 and i == n - 1 and n > 1:  # door
+                    c.rect(wx, base - wh - 1, wx + ww, base, scale(wall, 0.55))
+                    continue
+                c.rect(wx - 1, wy - 1, wx + ww + 1, wy + wh + 1, scale(wall, 0.8))  # frame
+                lit = WARM if rng.random() < 0.85 else COOL
+                c.rect(wx, wy, wx + ww, wy + wh, scale(wall, 0.6), kind=WINDOW, rand=rng.random(), ecol=lit)
+        rh = max(2, round(rng.uniform(2.6, 3.8) * s))
+        eave = max(1, round(0.8 * s))
+        if rng.random() < 0.4:  # gable seen from the side: a triangle, one slope lit, one shaded
+            mid = x + bw / 2
+            c.poly([(x - eave, top + 1), (mid, top - rh * 1.3), (mid, top + 1)], roof, normal=norm((-0.5, -0.7, 0.5)))
+            c.poly([(mid, top - rh * 1.3), (x + bw + eave, top + 1), (mid, top + 1)], roof, normal=norm((0.5, -0.7, 0.5)))
+        else:  # hip roof
+            c.poly([(x - eave, top + 1), (x + bw * 0.22, top - rh), (x + bw * 0.78, top - rh), (x + bw + eave, top + 1)],
+                   roof, normal=norm((0, -0.75, 0.55)))
+        c.rect(x - eave, top, x + bw + eave, top + 1, scale(roof, 0.7))  # eave shadow line
+        for tx in range(int(x + 1), int(x + bw), 3):  # tile rows
+            c.rect(tx, top - rh + 1, tx + 1, top, scale(roof, 0.88), normal=norm((0, -0.75, 0.55)))
+
+    def block(self, c: Canvas, x, base, bw, bh, s, rng):
+        """A mid-rise apartment block: flat roof, balconies, rows of windows."""
+        col = TOWERS[rng.integers(len(TOWERS))]
+        top = base - bh
+        right = x + bw / 2 < self.w / 2
+        c.rect(x, top, x + bw, base, col)
+        sw = max(1, round(bw * 0.15))
+        sx = x + bw - sw if right else x
+        c.rect(sx, top, sx + sw, base, col, normal=side_normal(right))
+        c.rect(x, top - 1, x + bw, top, scale(col, 1.05), normal=UP)
+        step = max(2, round(1.6 * s))
+        for wy in range(top + 2, base - 1, step):
+            c.rect(x, wy + step - 1, x + bw, wy + step, scale(col, 0.85), normal=UP)  # balcony line
+            for wx in range(x + 1, x + bw - 1, 2):
+                if rng.random() < 0.85:
+                    c.px(wx, wy, scale(col, 0.7), kind=WINDOW, rand=rng.random(), ecol=WARM if rng.random() < 0.7 else COOL)
+        if bh > 26:
+            c.px(x + bw // 2, top - 2, (180, 40, 40), kind=BEACON, rand=rng.random(), ecol=(255, 70, 60))
 
     def railway(self, c: Canvas, base, s):
-        """Elevated line across the city, with a train whose position follows the clock."""
-        deck = base - round(6 * s) - 1
-        c.z -= 0.02
-        concrete = (172, 168, 162)
-        rng = self.rng(6)
-        start = rng.uniform(-0.1, 0.5) * self.w
-        end = min(self.w + 10, start + rng.uniform(0.5, 0.8) * self.screen * max(1.0, self.screens * 0.7))
-        c.rect(start, deck, end, deck + 1, concrete)
-        c.rect(start, deck + 1, end, deck + 2, scale(concrete, 0.7))
-        c.rect(start, deck - 1, end, deck, scale(concrete, 1.05), normal=UP)
-        for px_ in range(int(start) + 3, int(end), 14):
-            c.rect(px_, deck + 2, px_ + 1, base, scale(concrete, 0.85))
-        self.rail_span = (start, end)
-        minutes = self.when.hour * 60 + self.when.minute
-        if not (1 <= self.when.hour < 5):
-            length = 40
-            span = end - start
-            tx = start + (minutes * 23) % max(1, span - length)
-            body = (226, 228, 230)
-            c.rect(tx, deck - 4, tx + length, deck - 1, body)
-            c.rect(tx, deck - 4, tx + length, deck - 3, (60, 150, 90))  # line colour stripe
-            for wx in range(int(tx) + 1, int(tx) + length - 1, 3):
-                c.rect(wx, deck - 3, wx + 2, deck - 2, (90, 104, 120), kind=WINDOW, rand=0.0, ecol=(236, 244, 255))
+        """Elevated line across the whole city. The train itself is a sprite: drawn on
+        its own canvas so the live wallpaper can run it along the deck."""
+        deck = base - round(6.5 * s)
+        z = c.z - 0.02
+        c.z = z
+        concrete = (176, 172, 170)
+        c.rect(0, deck, self.w, deck + 1, concrete)
+        c.rect(0, deck + 1, self.w, deck + 2, scale(concrete, 0.68))
+        c.rect(0, deck - 1, self.w, deck, scale(concrete, 1.05), normal=UP)
+        for px_ in range(3, self.w, 16):
+            c.rect(px_, deck + 2, px_ + 2, base, scale(concrete, 0.82))
+        for px_ in range(0, self.w, 24):  # catenary masts
+            c.rect(px_, deck - 6, px_ + 1, deck - 1, (110, 110, 116))
+            c.rect(px_ - 1, deck - 6, px_ + 2, deck - 5, (110, 110, 116))
+        c.rect(0, deck - 5, self.w, deck - 4, (92, 92, 100), occ=0.8)  # overhead wire
+        length, height = int(self.screen * 0.27), 5
+        tc = Canvas(length, height)
+        tc.z, tc.t = z, SOLID
+        body, stripe = (226, 228, 232), (70, 140, 96)
+        tc.rect(0, 0, length, height, body)
+        tc.rect(0, 0, length, 1, scale(body, 1.06), normal=UP)
+        tc.rect(0, height - 2, length, height - 1, stripe)
+        tc.rect(0, height - 1, length, height, (60, 60, 66))
+        for car in range(4):
+            cx0 = car * length / 4
+            tc.rect(cx0, 0, cx0 + 1, height - 1, scale(body, 0.75))
+            for wx in range(int(cx0) + 2, int(cx0 + length / 4) - 1, 3):
+                tc.rect(wx, 1, wx + 2, 3, (96, 108, 124), kind=WINDOW, rand=0.0, ecol=(236, 240, 255))
+        tc.rect(0, 1, 2, 3, (60, 66, 80))
+        tc.rect(length - 2, 1, length, 3, (60, 66, 80))
+        self.train = (tc, deck - 1 - height, z)
 
     # -- near -----------------------------------------------------------------
 
-    def slope(self, c: Canvas):
+    def treeline(self, c: Canvas):
+        """Dark tree crowns between the houses and the fence, in clumps; on their own
+        canvas when the live wallpaper sways them."""
         rng = self.rng(3)
+        lc = self.leaves if self.leaves is not None else c
         leaves = season_leaves(self.month)
-        c.t, c.z = FOLIAGE, 0.4
-        c.rect(0, int(self.h * 0.84), self.w, self.h, (36, 62, 52), normal=norm((0, -0.3, 1)), occ=0.7)
-        for row, (y0, y1, z) in enumerate(((0.78, 0.84, 0.42), (0.83, 0.9, 0.32))):
-            x = -8.0
-            while x < self.w + 8:
-                c.z = z + rng.uniform(-0.03, 0.03)
-                cy = self.h * rng.uniform(y0, y1)
-                rx, ry = rng.uniform(5, 10), rng.uniform(4, 7)
-                pal = EVERGREEN if (leaves is None or rng.random() < 0.45) else leaves
-                for _ in range(3):
-                    c.blob(x + rng.uniform(-3, 3), cy + rng.uniform(-2, 3), rx * rng.uniform(0.6, 1), ry * rng.uniform(0.6, 1),
-                           pal[rng.integers(len(pal))], rng, ragged=0.7, occ=rng.uniform(0.75, 1.0) - 0.1 * row)
-                x += rng.uniform(4, 8)
-        c.t = SOLID
+        lc.t, lc.z = FOLIAGE, self.bush_depth
+        x = rng.uniform(-20, 20)
+        bottom = self.path_y(0)
+        while x < self.w + 20:
+            width = rng.uniform(18, 50)
+            crown = rng.uniform(4, 13)  # how far the clump rises above the fence line
+            pal = EVERGREEN if (leaves is None or rng.random() < 0.6) else [scale(v, 0.8) for v in leaves]
+            for k in range(int(width / 2.2)):  # back to front, low to high: a rounded mound of crowns
+                u = rng.uniform(0.05, 0.95)
+                px_ = x + u * width
+                lift = crown * math.sin(math.pi * u) ** 0.7 * rng.uniform(0.6, 1.0)
+                rx = rng.uniform(4, 8)
+                lc.blob(px_, bottom - 6 - lift + rng.uniform(-2, 4), rx, rx * rng.uniform(0.75, 0.95),
+                        scale(pal[rng.integers(len(pal))], 0.8), rng, ragged=0.75, occ=rng.uniform(0.65, 0.95))
+            for k in range(int(width / 6)):  # fill under the crowns down to the path
+                lc.blob(x + rng.uniform(0, width), bottom - rng.uniform(0, 5), rng.uniform(5, 9), rng.uniform(4, 6),
+                        scale(DARK_LEAVES[rng.integers(3)], 0.85), rng, ragged=0.6, occ=0.6)
+            x += width + rng.uniform(8, 60)
+        lc.t = SOLID
 
     def foreground(self, c: Canvas):
         rng = self.rng(4)
         self.path(c, rng)
         self.railing(c, rng)
-        trees = [(self.w - self.screen * 0.06, -1, 1.0)]
-        if self.screens > 1:
-            trees.append((self.screen * 0.04, 1, 0.8))
-        poles = self.plan_poles([t[0] for t in trees])
-        taken = list(poles) + [t[0] for t in trees]
-        lamps, props = [], []
-        for i in range(self.screens):
-            r = self.rng(100 + i)
-            x0 = i * self.screen
-            free = [x0 + self.screen * f for f in np.arange(0.08, 0.93, 0.05)]
-            free = [x for x in free if min((abs(x - t) for t in taken), default=99) > 24]
-            if free:
-                lamp = int(r.choice(free))
-                lamps.append(lamp)
-                taken.append(lamp)
-            for kind in list(r.permutation(["bench", "vending", "bin"]))[: int(r.integers(1, 3))]:
-                free = [x for x in free if min((abs(x - t) for t in taken), default=99) > 34]
-                if free:
-                    x = int(r.choice(free))
-                    props.append((kind, x))
-                    taken.append(x)
-        for kind, x in props:
-            {"bench": self.bench, "vending": self.vending, "bin": self.bin}[kind](c, x, rng)
-        for x in lamps:
-            self.lamp(c, x)
+        if self.screens >= 3:
+            poles = [int(self.w * 0.112), int(self.w * 0.905)]
+        else:
+            poles = [int(self.w * 0.18), int(self.w * 0.86)]
+        self.corner_house(c)
+        self.bin(c, int(self.screen * 0.11), rng)
+        self.vending(c, int(self.screen * 0.17), rng)
         anchors = [self.utility_pole(c, x) for x in poles]
         self.wires(c, anchors)
-        self._tree_spans = []
-        for i, (root, side, size) in enumerate(trees):
-            self.tree(c, self.rng(200 + i), root, side, size)
-        self.dapple(c, rng)
 
-    def plan_poles(self, trunks):
-        """Pick one pole per screen on a third or near an edge, scored so poles stay
-        off landmarks and tree trunks and the wire spans between them stay even."""
-        cands = (0.12, 0.3, 0.7, 0.88)
-        avoid = list(self.focal) + list(trunks)
-        best, best_score = None, float("inf")
-        for combo in itertools.product(cands, repeat=self.screens):
-            xs = [(i + f) * self.screen for i, f in enumerate(combo)]
-            score = 0.0
-            for f, x in zip(combo, xs):
-                d = min((abs(x - a) for a in avoid), default=999)
-                score += max(0, 45 - d) * 3
-                score += min(abs(f - 1 / 3), abs(f - 2 / 3)) * 12
-            gaps = np.diff(xs)
-            score += sum(abs(g - 0.85 * self.screen) / self.screen * 20 for g in gaps)
-            score += sum(200 for g in gaps if g < 0.5 * self.screen)
-            if score < best_score:
-                best, best_score = xs, score
-        return [int(x) for x in best]
+    def corner_house(self, c: Canvas):
+        """The end of a house cut by the left edge: wall, eave, balcony, a lit window."""
+        h = self.h
+        wall, roof = (214, 206, 214), (70, 72, 88)
+        c.z, c.t = 0.05, SOLID
+        right_edge, top, bottom = 22, int(h * 0.36), self.path_y(0)
+        c.rect(0, top, right_edge, bottom, wall)
+        c.rect(right_edge - 3, top, right_edge, bottom, wall, normal=side_normal(True))
+        c.poly([(0, top - 10), (right_edge + 6, top + 1), (right_edge + 6, top + 3), (0, top - 7)], roof,
+               normal=norm((0.3, -0.7, 0.6)))  # eave reaching out over the wall
+        c.rect(0, top + 3, right_edge + 4, top + 4, scale(roof, 0.7))
+        c.rect(3, top + 8, 13, top + 22, scale(wall, 0.55), kind=WINDOW, rand=0.02, ecol=WARM)  # upper window
+        c.rect(2, top + 7, 14, top + 8, scale(wall, 0.8))
+        bal = int(h * 0.6)
+        c.rect(0, bal, right_edge + 5, bal + 2, (170, 166, 176), normal=UP)  # balcony slab
+        c.rect(0, bal - 8, right_edge + 5, bal - 7, (60, 58, 70))  # balcony rail
+        for bx in range(1, right_edge + 5, 3):
+            c.rect(bx, bal - 7, bx + 1, bal, (60, 58, 70))
+        c.rect(2, bal + 6, 14, bal + 22, scale(wall, 0.55), kind=WINDOW, rand=0.3, ecol=WARM)  # lower window
+        c.rect(right_edge - 2, top + 4, right_edge - 1, bottom, (150, 146, 156))  # drain pipe
+        c.rect(14, bal + 26, 21, bal + 31, (200, 200, 204))  # AC unit
+        c.rect(15, bal + 27, 20, bal + 30, (150, 150, 156))
 
     def path(self, c: Canvas, rng):
-        """Packed gravel path seen at a shallow angle: a stone curb under the railing,
-        a surface that lightens toward us in a few dithered bands, a worn strip
-        where people walk, grass along the front."""
         h, w = self.h, self.w
+        top = self.path_y(0)
         c.t, c.z = GROUND, 0.04
         yy, xx = np.mgrid[0:h, 0:w]
-        tops = np.array([int(round(self.path_y(x))) for x in range(w)])[None, :]
-        v = (yy - tops - 2) / np.maximum(1, h - 2 - (tops + 2))
-        surface = yy >= tops + 2
-        check = ((xx + yy) % 2) * 0.5 + 0.25
-        band = np.floor(np.clip(v, 0, 1) * 3 + check) / 3
-        base = np.array([172, 156, 134], np.float32)
-        col = base * (0.9 + 0.12 * band)[..., None]
-        worn = (np.abs(v - 0.55) < 0.12) & (rng.random((h, w)) < 0.6)
-        col[worn] *= 1.05
+        surface = yy >= top + 1
+        base = np.array([150, 140, 136], np.float32)
         noise = rng.random((h, w))
-        col[noise < 0.07] *= 0.9
-        col[noise > 0.97] *= 1.07
+        col = np.broadcast_to(base, (h, w, 3)).copy()
+        col[noise < 0.08] *= 0.9
+        col[noise > 0.96] *= 1.06
         c.fill(surface, col, normal=(0, -0.9, 0.45))
-        for _ in range(int(w / 40)):  # a few cracks
-            x0 = rng.uniform(0, w)
-            y0 = rng.uniform(self.path_y(x0) + 4, h - 3)
-            c.line([(x0, y0), (x0 + rng.uniform(3, 8), y0 + rng.uniform(-1, 1))], (148, 132, 114), normal=(0, -0.9, 0.45))
-        # stone curb where the railing stands
-        curb = (200, 194, 182)
-        for x in range(w):
-            top = int(tops[0, x])
-            c.rect(x, top, x + 1, top + 1, curb, normal=UP)
-            c.rect(x, top + 1, x + 1, top + 2, scale(curb, 0.7 if x % 9 == 0 else 0.84))
+        c.rect(0, top, w, top + 1, (196, 190, 184), normal=UP)  # curb
+        for _ in range(int(w / 40)):  # puddles, only shown when it rains
+            px_ = rng.uniform(0, w)
+            c.puddle |= ((xx - px_) / rng.uniform(5, 11)) ** 2 + ((yy - (top + 4.5)) / 1.4) ** 2 <= 1
+        c.puddle &= c.tag == GROUND
         scatter = ground_scatter(self.month)
         if scatter:
-            for _ in range(int(w * 0.3)):
-                x = int(rng.uniform(0, w))
-                y = int(rng.uniform(self.path_y(x) + 3, h - 2))
-                c.px(x, y, scatter[rng.integers(len(scatter))], normal=UP)
-        for _ in range(int(w / 45)):  # puddles, only shown when it rains
-            px_ = rng.uniform(0, w)
-            py = rng.uniform(self.path_y(px_) + 5, h - 3)
-            c.puddle |= ((xx - px_) / rng.uniform(5, 11)) ** 2 + ((yy - py) / 1.4) ** 2 <= 1
-        c.puddle &= c.tag == GROUND
+            for _ in range(int(w * 0.15)):
+                c.px(rng.uniform(0, w), rng.uniform(top + 2, h), scatter[rng.integers(len(scatter))], normal=UP)
         c.t = FOLIAGE
         green = [(70, 112, 62), (58, 98, 56), (88, 126, 70)]
-        c.rect(0, h - 2, w, h, green[1], normal=UP)
         for x in range(w):
-            if rng.random() < 0.35:
-                c.rect(x, h - 2 - rng.integers(1, 4), x + 1, h - 2, green[rng.integers(3)], normal=UP)
-            if rng.random() < 0.1:
-                top = int(tops[0, x])
+            if rng.random() < 0.12:
                 c.rect(x, top - rng.integers(1, 3), x + 1, top + 1, green[rng.integers(3)], normal=UP)
         c.t = SOLID
 
@@ -535,35 +489,6 @@ class Lookout:
             c.rect(px_, y - 1, px_ + 2, bottom, rail)
             c.rect(px_ + 1, y - 1, px_ + 2, bottom, scale(rail, 0.8), normal=side_normal(True))
 
-    def lamp(self, c: Canvas, lx):
-        pole = (58, 60, 66)
-        base = int(round(self.path_y(lx))) + 2
-        m = self.ppm(base)
-        head = int(round(base - 4.6 * m))
-        c.z, c.t = 0.05, SOLID
-        c.rect(lx, head, lx + 2, base, pole)
-        c.rect(lx + 1, head, lx + 2, base, scale(pole, 0.8), normal=side_normal(True))
-        c.rect(lx - 1, base - 3, lx + 3, base, scale(pole, 0.9))  # foot
-        c.rect(lx - 3, head - 2, lx + 5, head, pole, normal=UP)
-        c.rect(lx - 2, head, lx + 4, head + 1, (210, 200, 170), kind=LAMP, rand=0.0, ecol=(255, 214, 150))
-        c.lights.append((lx + 1, head + 1, (255, 200, 130), self.h * 0.3))
-
-    def bench(self, c: Canvas, x, rng):
-        base = int(round(self.path_y(x))) + 7
-        m = self.ppm(base)
-        L, seat, back = int(round(1.9 * m)), int(round(0.5 * m)), int(round(1.0 * m))
-        wood, iron = (156, 104, 66), (54, 52, 56)
-        c.z, c.t = 0.035, SOLID
-        for lx in (x + 1, x + L - 3):  # cast-iron ends: leg, armrest, back support
-            c.rect(lx, base - seat, lx + 2, base, iron)
-            c.rect(lx, base - back, lx + 1, base - seat, iron)
-            c.rect(lx - 1, base - seat - 3, lx + 3, base - seat - 2, iron, normal=UP)
-        c.rect(x, base - seat - 1, x + L, base - seat, wood, normal=UP)  # seat slats, seen from above
-        c.rect(x, base - seat, x + L, base - seat + 1, scale(wood, 0.78))
-        for yy in (base - back, base - back + 3, base - back + 6):  # backrest slats
-            c.rect(x, yy, x + L, yy + 2, wood)
-            c.rect(x, yy + 1, x + L, yy + 2, scale(wood, 0.85))
-        c.rect(x, base - seat + 1, x + L, base - seat + 2, scale(wood, 0.45), occ=0.6)  # shadow under seat
 
     def vending(self, c: Canvas, x, rng):
         base = int(round(self.path_y(x))) + 3
@@ -589,6 +514,7 @@ class Lookout:
         c.rect(x + 2, base - 5, x + W - 4, base - 4, scale(body, 0.6))
         c.lights.append((x + W / 2, (win_top + win_bot) / 2, (200, 226, 255), self.h * 0.2))
 
+
     def bin(self, c: Canvas, x, rng):
         base = int(round(self.path_y(x))) + 4
         m = self.ppm(base)
@@ -600,6 +526,7 @@ class Lookout:
             c.rect(bx + W - 1, base - H, bx + W, base, scale(col, 0.8), normal=side_normal(True))
             c.rect(bx - 1, base - H - 1, bx + W + 1, base - H + 1, scale(col, 0.75), normal=UP)
             c.rect(bx + 2, base - H + 3, bx + W - 2, base - H + 4, (30, 30, 34))  # slot
+
 
     def utility_pole(self, c: Canvas, ux):
         """A concrete pole: 0.35 m thick, crossarms, a transformer, step bolts and the
@@ -638,6 +565,7 @@ class Lookout:
         c.rect(ux + wpx + 1, ty - 1, ux + wpx + 3 + tw, ty, (110, 116, 112), normal=UP)
         return arms
 
+
     def wires(self, c: Canvas, anchors):
         c.t = WIRE
         wire = (36, 34, 40)
@@ -653,90 +581,3 @@ class Lookout:
                     c.curve((ax, ay), (self.w + 2, ay + 22 + j * 9 + (j % 2) * 5), 8 + j * 3, wire)
         c.t = SOLID
 
-    def tree(self, c: Canvas, rng, root, side, size):
-        """A tree in the very front. The trunk rises out of the bottom of the frame and
-        leaves through the top; a few limbs reach `side` (-1 = left) and carry the
-        foliage: flat-bottomed pine pads, or round blossom clouds in sakura season."""
-        h, sc = self.h, self.screen
-        sakura = self.month in (3, 4)
-        if sakura:
-            crown = [scale(v, 0.95) for v in season_leaves(self.month)]
-        else:  # a pine: evergreen, a touch fresher in summer
-            crown = [scale(v, 1.12) for v in DARK_LEAVES] if self.month in (5, 6, 7, 8) else DARK_LEAVES
-        tip_col = scale(crown[0], 1.35)
-        bark = (74, 58, 50)
-        c.t, c.z = SOLID, 0.01
-        phase = rng.uniform(0, 6)
-        trunk = []
-        for y in range(h + 2, -4, -1):
-            t = (h + 2 - y) / (h + 6)
-            x = root + side * sc * 0.03 * size * t + 3 * size * math.sin(t * 5.5 + phase)
-            half = (4.8 - 2.0 * t) * size
-            trunk.append((x, y))
-            c.rect(x - half, y, x, y + 1, bark, normal=side_normal(False))
-            c.rect(x, y, x + half, y + 1, bark, normal=side_normal(True))
-            if (y + int(phase * 10)) % 7 == 0:  # bark ridges
-                c.rect(x - half * 0.6, y, x + half * 0.3, y + 1, scale(bark, 0.72))
-            if rng.random() < 0.25:
-                c.px(x + rng.uniform(-half, half) * 0.7, y, scale(bark, 0.8))
-
-        def on_trunk(frac):
-            return trunk[min(len(trunk) - 1, int(frac * (len(trunk) - 1)))]
-
-        limbs = [(0.58, rng.uniform(4, 14), sc * 0.3 * size), (0.76, rng.uniform(14, 26), sc * 0.25 * size),
-                 (0.92, rng.uniform(-4, 8), sc * 0.2 * size)]
-        spans = []
-        pads = []
-        for frac, ang, length in limbs:
-            x0, y0 = on_trunk(frac)
-            a = math.radians(ang)
-            pts = []
-            for i in range(17):
-                t = i / 16
-                bend = math.sin(t * 3.0 + phase) * 2.5 * size
-                droop = t * t * length * 0.16
-                pts.append((x0 + side * math.cos(a) * length * t, y0 - math.sin(a) * length * t + droop + bend))
-            c.t = SOLID
-            for i, ((ax, ay), (bx, by)) in enumerate(zip(pts, pts[1:])):
-                width = max(1, round((3.2 - 2.6 * i / 16) * size))
-                c.line([(ax, ay), (bx, by)], bark, width=width)
-                if i in (6, 10, 13):  # twigs reaching up into the pads
-                    c.line([(bx, by), (bx + side * 3, by - 4 * size)], bark)
-            for i in range(4, 17, 2):
-                pads.append((*pts[i], (1.2 - 0.45 * i / 16) * size))
-            spans += [p[0] for p in pts]
-        x_top, _ = trunk[-1]
-        for _ in range(4):
-            pads.append((x_top + rng.uniform(-10, 10) * size, rng.uniform(-4, h * 0.1), 1.3 * size))
-        # foliage may go to its own canvas, so the live wallpaper can sway it
-        lc = self.leaves if self.leaves is not None else c
-        lc.t, lc.z = FOLIAGE, 0.01
-        self.trunks.append(root)
-        for px_, py, k in pads:
-            if sakura:
-                for _ in range(4):
-                    r = rng.uniform(5, 9) * k
-                    lc.blob(px_ + rng.uniform(-6, 6) * k, py + rng.uniform(-5, 2) * k, r, r * 0.85,
-                           crown[rng.integers(len(crown))], rng, ragged=0.8)
-            else:
-                rx, ry = rng.uniform(8, 12) * k, rng.uniform(6, 8.5) * k
-                flat = py + ry * 0.3
-                for dx in (-0.45, 0.0, 0.45):  # a pad: wide, flat underneath, domed on top
-                    lc.blob(px_ + dx * rx, py - abs(dx) * ry * 0.3, rx * 0.62, ry, crown[rng.integers(len(crown))], rng,
-                           ragged=0.7, flat_below=flat)
-                for _ in range(int(6 * k)):  # needle tips catching light on top
-                    lc.px(px_ + rng.uniform(-rx, rx) * 0.8, py - ry * rng.uniform(0.4, 0.9), tip_col, normal=UP)
-        lc.t = c.t = SOLID
-        self._tree_spans.append((min(spans) - 6, max(spans) + 6))
-
-    def dapple(self, c: Canvas, rng):
-        h, w = self.h, self.w
-        yy, xx = np.mgrid[0:h, 0:w]
-        shade = np.zeros((h, w), bool)
-        for lo, hi in self._tree_spans:
-            for _ in range(int((hi - lo) / 5)):
-                cx, cy = rng.uniform(lo, hi), rng.uniform(self.rail_top + 6, h)
-                rx, ry = rng.uniform(4, 12), rng.uniform(1.5, 3.5)
-                shade |= ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2 <= 1
-        shade &= ~(rng.random((h, w)) < 0.06) & (yy >= self.rail_top + 4)
-        c.sun[shade] = 0
