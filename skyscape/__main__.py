@@ -15,7 +15,7 @@ from . import apply as wall
 from . import weather as wx
 from .render import render, to_image
 
-SCALE = 5
+SCALE = 8
 INTERVAL_MIN = 10
 
 
