@@ -804,7 +804,7 @@ class Lookout:
         """A concrete pole, measured off the concept painting: 8 px thick and round (a lit
         edge, the body, a shaded edge), two crossarms near the top, a transformer hanging
         beside it, step bolts and the yellow-black guard sleeve at the bottom. Returns the
-        wire anchors: (left, right) for each of the two wires."""
+        wire anchor of each crossarm."""
         h = self.h
         bottom = int(round(self.path_y(ux))) + 1
         m = self.ppm(bottom)
@@ -828,9 +828,11 @@ class Lookout:
             half = int(round((0.85 - i * 0.12) * m))
             c.rect(ux - half, ay, ux + wpx + half, ay + 1, (84, 82, 80), normal=UP)
             c.rect(ux - half, ay + 1, ux + wpx + half, ay + 2, (52, 50, 50))
-            for ix in (ux - half + 1, ux + wpx + half - 2):  # insulators
-                c.rect(ix, ay - 1, ix + 1, ay, (200, 200, 196))
-            anchors.append(((ux - half + 1, ay - 1), (ux + wpx + half - 2, ay - 1)))
+            # each arm holds a single wire on one insulator: top arm at its left end,
+            # lower arm at its right end; the wire runs on through it to the next pole
+            ix = ux - half + 1 if i == 0 else ux + wpx + half - 2
+            c.rect(ix, ay - 2, ix + 1, ay, (200, 200, 196))  # the insulator lifts it clear of the arm
+            anchors.append((ix, ay - 3))
         tw, th = int(round(0.8 * m)), int(round(1.3 * m))  # 12 x 20 px, as in the painting
         ty, tx = int(h * 0.15), ux + wpx + 3
         c.rect(ux + wpx, ty + 2, tx, ty + 3, (60, 60, 60))  # bracket
@@ -844,16 +846,16 @@ class Lookout:
         return anchors
 
     def wires(self, c: Canvas, anchors):
-        """Two calm wires, as in the painting: from crossarm to crossarm with a shallow
-        sag, and on past the outer poles to the next ones off screen, a little lower there."""
+        """One wire per crossarm, held on its insulator and running on past the pole: from
+        the left edge through the same arm of every pole to the right edge. Calm, shallow
+        sag, dipping a little toward the next poles off screen."""
         c.t = WIRE
         wire = (36, 34, 40)
-        anchors = sorted(anchors, key=lambda a: a[0][0][0])
-        for j in range(2):
-            first, last = anchors[0][j], anchors[-1][j]
-            c.curve((-2, first[0][1] + 5), first[0], 3, wire)
-            for a, b in zip(anchors, anchors[1:]):
-                (_, ra), (lb, _) = a[j], b[j]
-                c.curve(ra, lb, 6 + (lb[0] - ra[0]) / 100, wire)
-            c.curve(last[1], (self.w + 2, last[1][1] + 5), 3, wire)
+        anchors = sorted(anchors, key=lambda a: a[0][0])
+        for j in range(len(anchors[0])):
+            pts = [a[j] for a in anchors]
+            c.curve((-2, pts[0][1] + 5), pts[0], 3, wire)
+            for a, b in zip(pts, pts[1:]):
+                c.curve(a, b, 6 + (b[0] - a[0]) / 100, wire)
+            c.curve(pts[-1], (self.w + 2, pts[-1][1] + 5), 3, wire)
         c.t = SOLID
