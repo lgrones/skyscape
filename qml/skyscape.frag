@@ -90,6 +90,34 @@ float birdAt(vec2 p) {
     return cover;
 }
 
+// a plane now and then, high and slow (two minutes across). By day a lit body and a
+// contrail that thins out behind it (solid, then every other pixel, then every fourth);
+// after dark only its lights: a blinking red and a white strobe.
+vec4 planeAt(vec2 p) {
+    float period = 450.0;  // divides an hour
+    float k = floor(time / period);
+    float t = time - k * period;
+    if (hash(vec2(k, 2.2)) > 0.7) return vec4(0.0);
+    float dir = hash(vec2(k, 4.4)) < 0.5 ? 1.0 : -1.0;
+    float speed = 7.0 + 3.0 * hash(vec2(k, 6.6));
+    float y = floor(34.0 + 36.0 * hash(vec2(k, 8.8)));  // below the power lines, so a contrail never reads as a wire
+    float x = floor(dir > 0.0 ? -10.0 + speed * t : panoSize.x + 10.0 - speed * t);
+    vec2 d = floor(p) - vec2(x, y);
+    if (d.y != 0.0) return vec4(0.0);
+    if (darkness < 0.55) {
+        if (abs(d.x) <= 1.0) return vec4(0.88, 0.89, 0.92, 1.0);
+        float behind = -d.x * dir;
+        if (behind > 1.0 && behind < 90.0) {
+            float keep = behind < 30.0 ? 1.0 : (behind < 60.0 ? step(mod(floor(p.x), 2.0), 0.5) : step(mod(floor(p.x), 4.0), 0.5));
+            return vec4(0.95, 0.96, 1.0, 0.6 * (1.0 - behind / 90.0) * keep);
+        }
+        return vec4(0.0);
+    }
+    if (d.x == 0.0) return vec4(1.0, 0.25, 0.2, 0.45 + 0.55 * step(fract(time * 0.9 + k), 0.15));
+    if (d.x == -dir * 2.0) return vec4(1.0, 1.0, 1.0, step(fract(time * 0.75 + 0.5), 0.06));
+    return vec4(0.0);
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -107,6 +135,11 @@ void main() {
         vec3 bg = texel(base, panoSize, p + vec2(0.0, 2.0)).rgb;
         float tw = 0.55 + 0.45 * sin(time * (1.3 + rnd * 2.5) + rnd * 60.0);
         col = mix(bg, col, clamp(tw, 0.0, 1.0));
+    }
+
+    if (sky) {  // a plane, high up: the clouds pass in front of it
+        vec4 pl = planeAt(p);
+        col = mix(col, pl.rgb, pl.a);
     }
 
     if (sky) {  // clouds drift on a strip that wraps around
