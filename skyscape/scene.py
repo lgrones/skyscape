@@ -537,7 +537,7 @@ class Lookout:
         pole = (58, 60, 66)
         base = int(round(self.path_y(lx))) + 2
         m = self.ppm(base)
-        head = int(round(base - 4.0 * m))
+        head = int(round(base - 4.6 * m))
         c.z, c.t = 0.05, SOLID
         c.rect(lx, head, lx + 2, base, pole)
         c.rect(lx + 1, head, lx + 2, base, scale(pole, 0.8), normal=side_normal(True))
@@ -549,7 +549,7 @@ class Lookout:
     def bench(self, c: Canvas, x, rng):
         base = int(round(self.path_y(x))) + 7
         m = self.ppm(base)
-        L, seat, back = int(round(1.6 * m)), int(round(0.45 * m)), int(round(0.85 * m))
+        L, seat, back = int(round(1.9 * m)), int(round(0.5 * m)), int(round(1.0 * m))
         wood, iron = (156, 104, 66), (54, 52, 56)
         c.z, c.t = 0.035, SOLID
         for lx in (x + 1, x + L - 3):  # cast-iron ends: leg, armrest, back support
@@ -558,8 +558,9 @@ class Lookout:
             c.rect(lx - 1, base - seat - 3, lx + 3, base - seat - 2, iron, normal=UP)
         c.rect(x, base - seat - 1, x + L, base - seat, wood, normal=UP)  # seat slats, seen from above
         c.rect(x, base - seat, x + L, base - seat + 1, scale(wood, 0.78))
-        for yy in (base - back, base - back + 2, base - back + 4):  # backrest slats
-            c.rect(x, yy, x + L, yy + 1, wood)
+        for yy in (base - back, base - back + 3, base - back + 6):  # backrest slats
+            c.rect(x, yy, x + L, yy + 2, wood)
+            c.rect(x, yy + 1, x + L, yy + 2, scale(wood, 0.85))
         c.rect(x, base - seat + 1, x + L, base - seat + 2, scale(wood, 0.45), occ=0.6)  # shadow under seat
 
     def vending(self, c: Canvas, x, rng):
