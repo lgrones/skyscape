@@ -233,8 +233,15 @@ def rainbow(img, view, s):
     el = s.sun.elevation
     if not ((w.rain or w.precipitation > 0) and 1 < el < 40 and w.cloud_cover <= 85):
         return
-    az, e = sky_directions(view, *img.shape[:2])
-    d = angle_to(az, e, s.sun.azimuth + 180, -el)
+    # drawn in screen space, not on the sphere: the panorama squeezes the sky vertically,
+    # so the true 42 degree circle came out flat; the eye sees a rainbow round
+    h, w = img.shape[:2]
+    pxdeg = view.w / view.fov  # px per degree across
+    x0 = ((s.sun.azimuth + 180 - view.left) % 360) / view.fov * view.w
+    y0 = view.horizon + el * pxdeg * 0.8
+    gy, gx = np.mgrid[0:h, 0:w].astype(np.float32) + 0.5
+    rx, ry = 42 * pxdeg, 42 * pxdeg * 0.8
+    d = 42 * np.hypot((gx - x0) / rx, (gy - y0) / ry)
     strength = 0.3 * min(1.0, (40 - el) / 10) * (1 - 0.5 * s.cloudiness)
     for i, col in enumerate(RAINBOW):
         lo = 42.5 - (i + 1) * (2.0 / len(RAINBOW))
