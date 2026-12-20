@@ -304,6 +304,9 @@ class Lookout:
     def tokyo_tower(self, c: Canvas, cx, base):
         red, white = (214, 74, 44), (236, 232, 226)
         core, deck = (150, 52, 40), (196, 200, 206)
+        # at night the floodlights ("Landmark Light") turn the steel warm orange, the white
+        # bands pale gold; a steady lamp (rand 0.5: on after dark, never flickers)
+        night = {red: (255, 132, 58), white: (255, 204, 140), core: (214, 96, 40)}
         rows = self.TOKYO_TOWER
         top = base - len(rows)
         first_r = next(i for i, (_, p) in enumerate(rows) if p == "R")
@@ -326,9 +329,9 @@ class Lookout:
                 # an open lattice catches light from above: faces tilt up a little
                 side = (0.45 if x > cx else -0.45) if half > 0 and d == half else 0.0
                 n = norm((side, -0.45, 0.85))
-                c.px(x, y, col, normal=n)
+                c.px(x, y, col, normal=n, kind=LAMP, rand=0.5, ecol=night[col])
                 if last:  # the legs run on down behind the roofs
-                    c.rect(x, y + 1, x + 1, self.horizon + 2, col, normal=n)
+                    c.rect(x, y + 1, x + 1, self.horizon + 2, col, normal=n, kind=LAMP, rand=0.5, ecol=night[col])
         c.px(cx, top - 1, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
 
 
