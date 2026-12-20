@@ -136,6 +136,9 @@ ShellRoot {
                     property real pathY: root.manifest?.path_y ?? 172
                     property point chimney: Qt.point(root.manifest?.chimney?.[0] ?? -1, root.manifest?.chimney?.[1] ?? -1)
                     property real hour: root.manifest?.hour ?? 12
+                    property real temperature: root.manifest?.temperature ?? 10
+                    property real horizonY: root.manifest?.horizon ?? 108
+                    property real fireworks: root.manifest?.fireworks ? 1 : 0
                     property vector4d trunks: {
                         const t = (root.manifest?.trunks ?? []).concat([-1000, -1000, -1000, -1000]);
                         return Qt.vector4d(t[0], t[1], t[2], t[3]);

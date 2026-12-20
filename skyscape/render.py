@@ -660,7 +660,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "hour": when.hour + when.minute / 60,  # the bathhouse smokes from afternoon to midnight
         "temperature": float(weather.temperature),  # heat shimmer from 28 degrees
         "horizon": float(scene.horizon),
-        "fireworks": fireworks(when),
+        "fireworks": fireworks(when, s.darkness),
     }
     # sky pixels carry no light to toggle, so `alt` holds the sky without glow there: the
     # live layer draws the clouds onto that and puts the glow back on top, or a cloud

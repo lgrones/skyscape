@@ -33,6 +33,9 @@ layout(std140, binding = 0) uniform buf {
     float pathY;       // top of the path, where falling things land
     vec2 chimney;      // top of the bathhouse chimney, -1 when there is none
     float hour;        // local hour when the layers were rendered
+    float temperature; // deg C
+    float horizonY;    // the horizon's row
+    float fireworks;   // 1 on a festival evening or at New Year's midnight
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -203,10 +206,63 @@ vec4 smokeAt(vec2 p) {
     return vec4(sc, dens);
 }
 
+// fireworks: two shows overlapping, a burst every 3.2 s each. A rocket climbs from the
+// horizon with a short tail, then 20 sparks spread, slow, sink and fade, each with a
+// trail, dithered as they die; a flash lights the sky around the burst
+vec4 fireworksAt(vec2 p, out float flash) {
+    flash = 0.0;
+    vec4 res = vec4(0.0);
+    if (fireworks < 0.5) return res;
+    for (int s = 0; s < 2; s++) {
+        float fs = float(s);
+        float k = floor((time + fs * 1.6) / 3.2);
+        float t = time + fs * 1.6 - k * 3.2;
+        float cx = 150.0 + hash(vec2(k, fs + 0.1)) * 660.0;
+        float cy = 22.0 + 40.0 * hash(vec2(k + 0.3, fs));
+        float pick = hash(vec2(k, fs + 7.0));
+        vec3 hue = pick < 0.25 ? vec3(1.0, 0.82, 0.45) : pick < 0.45 ? vec3(1.0, 0.38, 0.32)
+                 : pick < 0.65 ? vec3(0.5, 1.0, 0.55) : pick < 0.85 ? vec3(0.75, 0.85, 1.0) : vec3(1.0, 0.55, 0.85);
+        if (t < 0.9) {  // the rocket
+            vec2 r = vec2(cx, horizonY - (horizonY - cy) * t / 0.9);
+            vec2 d = floor(p) - floor(r);
+            if (d.x == 0.0 && d.y >= 0.0 && d.y <= 2.0)
+                res = max(res, vec4(vec3(1.0, 0.9, 0.7), d.y == 0.0 ? 1.0 : 0.45));
+            continue;
+        }
+        float tb = t - 0.9;
+        float life = 1.0 - tb / 2.3;
+        flash = max(flash, step(tb, 0.25) * (1.0 - tb / 0.25) * max(0.0, 1.0 - length(p - vec2(cx, cy)) / 130.0));
+        float size = 0.7 + 0.5 * hash(vec2(k, fs + 3.0));
+        float rad = 20.0 * size * (1.0 - exp(-2.2 * tb));
+        float fall = 2.5 * tb * tb;
+        for (int i = 0; i < 20; i++) {
+            float ang = float(i) * 0.3142 + hash(vec2(k, fs)) * 0.4;
+            vec2 dir = vec2(cos(ang), sin(ang) * 0.9);
+            vec2 head = vec2(cx, cy + fall) + dir * rad;
+            vec2 tail = vec2(cx, cy + fall * 0.8) + dir * rad * 0.8;
+            vec2 dh = floor(p) - floor(head);
+            vec2 dt = floor(p) - floor(tail);
+            float show = life > 0.35 ? 1.0 : step(0.5, mod(p.x + p.y + floor(time * 8.0), 2.0)) * step(0.0, life);
+            if (dh.x == 0.0 && dh.y == 0.0) res = max(res, vec4(hue, show));
+            else if (dt.x == 0.0 && dt.y == 0.0 && tb < 1.3) res = max(res, vec4(hue * 0.75, 0.6 * show));
+        }
+    }
+    return res;
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
     vec3 col = texel(base, panoSize, p).rgb;
+    // heat shimmer: on a hot day the rows around the horizon wobble a pixel sideways in slow
+    // waves, like the air over hot roofs
+    float heat = clamp((temperature - 28.0) / 6.0, 0.0, 1.0) * clamp(1.0 - darkness / 0.35, 0.0, 1.0);
+    float band = 1.0 - abs(p.y - horizonY - 2.0) / 16.0;
+    if (heat > 0.0 && band > 0.0) {
+        float w = sin(p.y * 0.9 + time * 2.6 + 2.0 * sin(p.y * 0.37 + time * 0.7));
+        float dx = floor(w * heat * band * 1.6 + 0.5);
+        if (dx != 0.0) col = texel(base, panoSize, p + vec2(dx, 0.0)).rgb;
+    }
     vec4 f = texel(fx, panoSize, p);
     bool sky = f.a > 0.9;          // depth levels: 1 sky, .67 behind the train, .33 behind the trees
     bool behindTrain = f.a > 0.6;
@@ -220,6 +276,13 @@ void main() {
         vec3 bg = texel(base, panoSize, p + vec2(0.0, 2.0)).rgb;
         float tw = 0.55 + 0.45 * sin(time * (1.3 + rnd * 2.5) + rnd * 60.0);
         col = mix(bg, col, clamp(tw, 0.0, 1.0));
+    }
+
+    if (sky) {  // fireworks over the city
+        float flash;
+        vec4 fw = fireworksAt(p, flash);
+        col += vec3(1.0, 0.9, 0.75) * 0.12 * flash;
+        col = mix(col, fw.rgb, fw.a);
     }
 
     if (sky) {  // a plane, high up: the clouds pass in front of it

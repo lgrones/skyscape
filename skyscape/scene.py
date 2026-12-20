@@ -43,12 +43,14 @@ EVERGREEN = [(46, 84, 66), (38, 72, 58), (56, 92, 70)]
 DARK_LEAVES = [(34, 60, 52), (40, 70, 56), (30, 52, 48)]
 
 
-def fireworks(when) -> bool:
+def fireworks(when, darkness: float = 1.0) -> bool:
     """Fireworks over the city: summer festival evenings (weekends from mid-July to the end
-    of August, 19:30 to 20:45, as Tokyo's hanabi taikai), and New Year's Eve at midnight."""
+    of August, as Tokyo's hanabi taikai) once it's dark, between 19:30 and 22:30 (the sky
+    follows the real sun, which sets later here than in Tokyo), and New Year's Eve at
+    midnight."""
     t = when.hour + when.minute / 60
     summer = (when.month == 7 and when.day >= 15) or when.month == 8
-    if summer and when.weekday() >= 5 and 19.5 <= t <= 20.75:
+    if summer and when.weekday() >= 5 and 19.5 <= t <= 22.5 and darkness >= 0.55:
         return True
     return (when.month == 12 and when.day == 31 and t >= 23.75) or (when.month == 1 and when.day == 1 and t < 0.5)
 

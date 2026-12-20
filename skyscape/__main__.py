@@ -64,7 +64,7 @@ SCENES = [
     ("crisp-winter", "01-10T10:30", "crisp"),
     ("heatwave", "08-05T14:00", "hot"),
     ("frost-morning", "01-20T08:30", "frost"),
-    ("hanabi", "07-25T20:00", "clear"),  # a summer weekend evening: fireworks
+    ("hanabi", "07-25T21:50", "clear"),  # a summer weekend evening, once dark: fireworks
     ("obon", "08-14T19:45", "clear"),  # lanterns between the poles
     ("new-year", "12-31T23:59", "clear"),  # fireworks at midnight
 ]
