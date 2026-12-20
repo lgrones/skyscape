@@ -242,9 +242,9 @@ class Lookout:
     # Tokyo Skytree measured off a photo (refs/skytree_photo.png), 34 px tall, widths x1.4
     # so it reads, rounded to odd widths around one centre column. Top to bottom:
     # antenna, upper deck ring, antenna section, main deck, then the shaft. The real shaft
-    # tapers too gently to show in pixels, so it steps out 3-5-7 with shorter steps toward
-    # the foot (a flare), all above the rooftops that hide the last few rows.
-    SKYTREE = "1111111111" + "3" + "1111" + "3" + "55" + "33333" + "5555" + "7777777"
+    # tapers too gently to show in pixels, so it steps out once, 3 to 5, high enough that
+    # the wider foot shows above the rooftops that hide the last few rows.
+    SKYTREE = "1111111111" + "3" + "1111" + "3" + "55" + "3333333" + "555555555"
 
     def skytree(self, c: Canvas, cx, base):
         white, steel = (226, 230, 240), (176, 184, 204)
