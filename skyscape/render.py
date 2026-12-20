@@ -746,8 +746,8 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "darkness": s.darkness,
         "trunks": scene.trunks,
         "train_y": int(train_y),
-        "train_on": not (1 <= when.hour < 5),
-        "train_period": TRAIN_PERIOD,
+        "train_on": train_headway(when) > 0,
+        "train_period": train_headway(when) or TRAIN_PERIOD,
         "train_speed": TRAIN_SPEED,
         "precip_color": [0.7, 0.76, 0.88],
         "month": when.month,  # petals in spring, falling leaves in autumn, fireflies in summer
@@ -771,14 +771,30 @@ TRAIN_PERIOD = 240.0  # seconds between trains; divides an hour so the live cloc
 TRAIN_SPEED = 24.0  # art px per second
 
 
-def train_x(t: float, width: int, length: int) -> float | None:
+def train_headway(when) -> float:
+    """Seconds between trains, as on a Tokyo commuter line: every 2.5 minutes in the rush
+    hours on weekdays, 4 by day, 6 in the evening, 10 late, none from 0:40 to 5:00
+    (0 means none). Each divides an hour, so the live clock can wrap."""
+    t = when.hour + when.minute / 60
+    if 0.67 <= t < 5:
+        return 0.0
+    if when.weekday() < 5 and (7 <= t < 9.5 or 17 <= t < 19.5):
+        return 150.0
+    if 20 <= t < 23:
+        return 360.0
+    if t >= 23 or t < 0.67:
+        return 600.0
+    return 240.0
+
+
+def train_x(t: float, width: int, length: int, period: float = TRAIN_PERIOD) -> float | None:
     """Left edge of the train at clock second t (wrapped to the hour), or None between runs.
     Trains alternate direction; the live shader uses the same timetable."""
-    tt = t % TRAIN_PERIOD
+    tt = t % period
     run = (width + length) / TRAIN_SPEED
     if tt > run:
         return None
-    leftward = int(t // TRAIN_PERIOD) % 2 == 1
+    leftward = int(t // period) % 2 == 1
     return width - TRAIN_SPEED * tt if leftward else -length + TRAIN_SPEED * tt
 
 
@@ -794,7 +810,8 @@ def composite(layers: Layers, cloud_shift: float = 0.0) -> np.ndarray:
     sky = level == 255
     glow = np.clip(out - layers.alt, 0, 1)  # on sky pixels: the halo of lights over the sky
     out[sky] = mix(out[sky] - glow[sky], cl[sky][:, :3], cl[sky][:, 3:4]) + glow[sky]
-    tx = train_x(layers.params["time"] % 3600, w, layers.train.shape[1]) if layers.params["train_on"] else None
+    tx = (train_x(layers.params["time"] % 3600, w, layers.train.shape[1], layers.params["train_period"])
+          if layers.params["train_on"] else None)
     if tx is not None:
         th, tw = layers.train.shape[:2]
         ty = layers.params["train_y"]
