@@ -239,12 +239,15 @@ class Lookout:
         elif roof < 0.3 and bw >= 4:  # water tank
             tx = x + int(rng.integers(0, bw - 2))
             c.rect(tx, top - 2, tx + 2, top, dark)
-        elif roof < 0.35 and bw >= 5:  # crane: a mast and a jib
-            mx = x + int(rng.integers(1, bw - 1))
+        elif roof < 0.35 and bw >= 5:  # tower crane
+            mx = x + int(rng.integers(2, bw - 2))
             jib = 1 if rng.random() < 0.5 else -1
-            c.rect(mx, top - 4, mx + 1, top, dark)
-            c.rect(min(mx, mx + 4 * jib), top - 4, max(mx, mx + 4 * jib) + 1, top - 3, dark)  # jib to one side
-            c.px(mx - jib, top - 4, dark)  # counterweight
+            c.rect(mx, top - 5, mx + 1, top, dark)  # mast, with its peak one px over the jib
+            arm = top - 4
+            c.rect(min(mx, mx + 5 * jib), arm, max(mx, mx + 5 * jib) + 1, arm + 1, dark)  # long jib
+            c.rect(min(mx, mx - 2 * jib), arm, max(mx, mx - 2 * jib) + 1, arm + 1, dark)  # counter-jib
+            c.px(mx - 2 * jib, arm + 1, dark)  # counterweight
+            c.px(mx + 4 * jib, arm + 2, dark)  # hook hanging off the jib
 
     LANDMARK = "tokyo-tower"  # or "skytree"
 
