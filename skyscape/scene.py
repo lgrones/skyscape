@@ -353,13 +353,18 @@ class Lookout:
                 bw = int(rng.uniform(6, 15) * s) + 2
                 d = self.district(x)
                 bh = int(rng.uniform(4.5, 6.2) * s) + 2
-                if r < self.rows - 1 and (r < rail_row or rng.random() < (0.85 if r == self.rows - 2 else 0.7)):
+                # houses fade in toward the viewer instead of starting all at once
+                near = (r - rail_row + 1) / (self.rows - rail_row)  # 0 at the railway .. 1 last row
+                if r < rail_row or rng.random() > 0.15 + 0.85 * max(0.0, near) ** 1.5:
                     # the field, as in the concept painting: apartment blocks of very mixed
                     # heights, past the railway too; never over the ridge or Fuji
                     bw = int(rng.uniform(5, 12) * max(s, 0.45) * 1.6) + 3
                     # at least tall enough to hide the street, then the mix of heights on top
-                    floors = math.ceil(reach / max(2, round(2.2 * s))) + int(rng.integers(0, 4)) + (
-                        int(rng.integers(0, 5)) if d > 0.1 or rng.random() < 0.2 else 0)
+                    # the tall blocks stay back; near the houses only low ones
+                    extra = int(rng.integers(0, 4)) + (int(rng.integers(0, 5)) if d > 0.1 or rng.random() < 0.2 else 0)
+                    if r >= rail_row:
+                        extra = min(extra, max(0, 3 - (r - rail_row)))
+                    floors = math.ceil(reach / max(2, round(2.2 * s))) + extra
                     under_fuji = abs(x - self.w * 0.81) < self.screen * 0.3
                     under_tower = abs(x + bw / 2 - self.w * 0.475) < bw / 2 + 9
                     cap = self.horizon - (2 if under_fuji or under_tower else 6)
@@ -492,7 +497,7 @@ class Lookout:
                     c.rect(wx, base - wh - 1, wx + ww, base, scale(wall, 0.55))
                     continue
                 c.rect(wx - 1, wy - 1, wx + ww + 1, wy + wh + 1, scale(wall, 0.8))  # frame
-                lit = FLAT if rng.random() < 0.95 else COOL
+                lit = FLAT
                 c.rect(wx, wy, wx + ww, wy + wh, scale(wall, 0.6), kind=WINDOW, rand=rng.random(), ecol=lit)
                 if ww >= 3:  # a frame bar down the middle: two panes, not a glowing blob
                     c.rect(wx + ww // 2, wy, wx + ww // 2 + 1, wy + wh, scale(wall, 0.8))
@@ -507,14 +512,18 @@ class Lookout:
         eave = max(1, round(0.5 * s))
         if rng.random() < 0.15:  # now and then a gable end facing us
             mid = x + bw / 2
+            edge = ((x - eave, mid, x + bw + eave), (top + 1, top - rh * 1.4, top + 1))
             c.poly([(x - eave, top + 1), (mid, top - rh * 1.4), (mid, top + 1)], roof, normal=norm((-0.5, -0.7, 0.5)))
             c.poly([(mid, top - rh * 1.4), (x + bw + eave, top + 1), (mid, top + 1)], roof, normal=norm((0.5, -0.7, 0.5)))
         else:  # hip roof
+            edge = ((x - eave, x + bw * 0.22, x + bw * 0.78, x + bw + eave), (top + 1, top - rh, top - rh, top + 1))
             c.poly([(x - eave, top + 1), (x + bw * 0.22, top - rh), (x + bw * 0.78, top - rh), (x + bw + eave, top + 1)],
                    roof, normal=norm((0, -0.75, 0.55)))
         c.rect(x - eave, top, x + bw + eave, top + 1, scale(roof, 0.7))  # eave shadow line
-        for tx in range(int(x + 1), int(x + bw), 3):  # tile rows, faint
-            c.rect(tx, top - rh + 1, tx + 1, top, scale(roof, 0.94), normal=norm((0, -0.75, 0.55)))
+        for tx in range(int(x + 1), int(x + bw), 3):  # tile rows, faint, inside the roof's outline
+            y0 = math.ceil(float(np.interp(tx + 0.5, *edge))) + 1
+            if y0 < top:
+                c.rect(tx, y0, tx + 1, top, scale(roof, 0.94), normal=norm((0, -0.75, 0.55)))
         c.rect(x + bw * 0.22, top - rh, x + bw * 0.78, top - rh + 1, scale(roof, 1.12), normal=UP)  # ridge
 
     def block(self, c: Canvas, x, base, bw, bh, s, rng):
@@ -593,23 +602,36 @@ class Lookout:
         lc.t = SOLID
 
     def tree_crown(self, lc: Canvas, cx, top, width, bottom, pal, rng):
-        """One crown, as in the painting: a smoothed triangle, a rounded peak in the middle
-        and flanks falling to the fence, built from leaf clumps that grow toward the
-        flanks; a dark mass low inside, the clumps nearer the top a step lighter."""
+        """One crown, as in the painting: a smoothed triangle (rounded peak, flanks falling
+        to the fence) filled with many small leaf clusters. Clusters are drawn from the
+        back and bottom up, and take a fixed step of a three-tone ramp by where they sit:
+        light toward the top left where the light comes from, dark inside and below. The
+        clusters along the outline make it finely bumpy."""
         half = width / 2
         height = bottom - top
-        dark = scale(DARK_LEAVES[rng.integers(3)], 0.85)
-        lc.blob(cx, top + height * 0.7, half * 0.95, height * 0.34, dark, rng, ragged=0.3, occ=0.55)
-        span = height * 0.55  # the flanks drop this far from the peak to the crown's edge
-        n = int(rng.integers(9, 14))
-        for k in range(n):
-            t = k / max(1, n - 1)  # 0 low on the flanks .. 1 at the peak
-            side = rng.uniform(-1, 1) * (1 - t) ** 0.8
-            lx = cx + side * half * 0.85
-            r = min(14.0, width * (0.1 + 0.08 * abs(side)) * rng.uniform(0.9, 1.15))
-            ly = top + abs(side) * span + r * 0.7
-            col = scale(pal[rng.integers(len(pal))], 0.82 + 0.14 * t)
-            lc.blob(lx, ly, r, r * rng.uniform(0.75, 0.9), col, rng, ragged=0.3, occ=rng.uniform(0.8, 0.98))
+        span = height * 0.5  # the flanks drop this far from the peak to the crown's edge
+
+        def outline(x):  # the crown's top edge at column x
+            u = min(1.0, abs(x - cx) / half)
+            return top + span * (u ** 1.3)
+
+        base = pal[rng.integers(len(pal))]
+        # hue-shifted ramp: the dark step toward blue, the light one toward yellow-green
+        mixc = lambda a, b, t: tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+        ramp = [mixc(scale(base, 0.62), (28, 36, 70), 0.3), scale(base, 0.95),
+                mixc(scale(base, 1.4), (170, 182, 104), 0.25)]
+        lc.blob(cx, top + height * 0.68, half * 0.95, height * 0.36, ramp[0], rng, ragged=0.2, occ=0.6)
+        cells = []
+        for _ in range(int(width * height / 9)):
+            x = cx + rng.uniform(-1, 1) * half * 0.95
+            y = rng.uniform(outline(x), bottom)
+            cells.append((y, x))
+        for y, x in sorted(cells, reverse=True):  # bottom first: upper clusters sit in front
+            r = rng.uniform(2.4, 4.2)
+            depth = (y - outline(x)) / max(1.0, bottom - outline(x))  # 0 on the outline .. 1 deep
+            light = (1 - depth) * 0.8 + (cx - x) / half * 0.25 + rng.uniform(-0.15, 0.15)
+            col = ramp[2] if light > 0.62 else ramp[1] if light > 0.25 else ramp[0]
+            lc.blob(x, y + r * 0.6, r, r * 0.8, col, rng, ragged=0.2, occ=0.75 + 0.2 * (1 - depth))
 
     def foreground(self, c: Canvas):
         rng = self.rng(4)
