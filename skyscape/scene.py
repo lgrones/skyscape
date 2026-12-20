@@ -354,7 +354,7 @@ class Lookout:
                 d = self.district(x)
                 bh = int(rng.uniform(4.5, 6.2) * s) + 2
                 # houses fade in toward the viewer instead of starting all at once
-                house_share = {self.rows - 3: 0.15, self.rows - 2: 0.55, self.rows - 1: 1.0}.get(r, 0.0)
+                house_share = {self.rows - 3: 0.1, self.rows - 2: 0.3, self.rows - 1: 1.0}.get(r, 0.0)
                 if rng.random() >= house_share:
                     # the field, as in the concept painting: apartment blocks of very mixed
                     # heights, past the railway too; never over the ridge or Fuji
@@ -372,11 +372,14 @@ class Lookout:
                 elif s >= 1.15:
                     # each house a little in front of or behind its neighbours, so the roofs
                     # stagger; the last row stands right down to the path, no street below
-                    if r == self.rows - 1:
+                    if r == self.rows - 1:  # the front houses are big, one or two to a gap
+                        bw = int(rng.uniform(14, 21) * s)
                         hb = self.path_y(0) + int(rng.integers(-2, 3))
                     else:
                         hb = base + int(rng.integers(0, round(1.5 * s) + 1))
                     need = hb - (self.row_base(r - 1) if r else self.horizon) + 2
+                    if r == self.rows - 1:  # upper floor well over the railing, as in the painting
+                        need += int(rng.integers(3, 8))
                     self.house(c, x, hb, bw, max(bh, need) + int(rng.integers(0, round(2 * s) + 1)), s, rng)
                 else:
                     self.building(c, x, base, bw, bh, s, rng, warm=d < 0.3)
