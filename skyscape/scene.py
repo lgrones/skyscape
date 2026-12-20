@@ -124,7 +124,8 @@ class Lookout:
     # -- far ----------------------------------------------------------------
 
     # far hills: (centre as a share of the width, half width px, height px), after the concept
-    RIDGE_HUMPS = ((0.075, 22, 3.0), (0.19, 30, 4.0), (0.37, 32, 1.5), (0.58, 34, 5.0), (0.97, 26, 2.0))
+    RIDGE_HUMPS = ((0.075, 24, 5.0), (0.19, 34, 7.0), (0.37, 36, 3.0), (0.58, 38, 8.0), (0.97, 28, 4.0))
+    RIDGE = 8  # px: how far the far ridge stands over the horizon between its humps
 
     def hills(self, c: Canvas):
         """Two low ridges along the horizon: a far, paler one with broad humps and a nearer,
@@ -133,46 +134,56 @@ class Lookout:
         flat = norm((0, -0.55, 0.8))
         base = self.horizon
         for z, col, lift, humps, wobble in (
-            (0.86, (162, 146, 210), 1.5, True, 0.8),   # far ridge
-            (0.8, (140, 126, 192), 0.0, False, 0.6),   # near ridge
+            (0.86, (176, 160, 218), self.RIDGE, True, 1.5),   # far ridge
+            (0.8, (124, 108, 178), 4.0, False, 3.0),         # near ridge
         ):
             c.z, c.t = z, SOLID
             waves = [(rng.uniform(0.01, 0.03), rng.uniform(0, 6)) for _ in range(2)]
+            trees = [(rng.uniform(0.15, 0.4), rng.uniform(0, 6)) for _ in range(2)]  # wooded crest
             for x in range(self.w):
                 y = base - lift - wobble * sum(0.5 + 0.5 * math.sin(x * f + ph) for f, ph in waves)
+                y -= 0.6 * sum(0.5 + 0.5 * math.sin(x * f + ph) for f, ph in trees)
                 if humps:
                     y -= sum(hh * max(0.0, 1 - ((x - cx * self.w) / hw) ** 2) ** 1.5
                              for cx, hw, hh in self.RIDGE_HUMPS)
                 c.rect(x, round(y), x + 1, base + 4, col, normal=flat)
 
+    # the cone's profile, measured off the concept painting: distance from the axis as a
+    # share of the half-width -> drop below the summit as a share of the height
+    FUJI = ((0, .06, .12, .18, .24, .3, .36, .42, .48, .55, .67, .79, 1),
+            (0, .045, .11, .25, .43, .5, .61, .7, .8, .84, .89, .93, 1))
+
     def volcano(self, c: Canvas):
         """A lone snow-capped cone on the far right, like the one in every Kanto sunset:
-        flat crater top, concave slopes, snow in streaks down its gullies."""
+        rounded summit, a steep upper cone, long gentle skirts; snow in streaks."""
         cx = self.w * (0.81 if self.screens >= 3 else 0.75)
-        height, half, crater = self.h * 0.122, self.screen * 0.31, 5.0
+        height, half = self.h * 0.122, self.screen * 0.31
         snow_share = 0.15 if self.month in (7, 8, 9) else 0.35 if self.month in (6, 10) else 0.55
         rng = self.rng(8)
-        c.z, c.t = 0.72, SOLID  # nearer than its distance, or the haze swallows it
+        c.z, c.t = 0.79, SOLID  # nearer than its distance, or the haze swallows it
         rock, snow = (150, 140, 218), (236, 232, 244)
-        fingers = rng.uniform(0.2, 1.0, 64)  # one snow finger per pair of columns
+        fingers = rng.uniform(0.15, 1.0, 64)  # snow streak lengths
         for x in range(int(cx - half), int(cx + half) + 1):
-            off = abs(x - cx)
-            d = max(0.0, off - crater) / (half - crater)
+            d = abs(x - cx) / half
             if d >= 1:
                 continue
-            top = round(self.horizon - height * (1 - d) ** 2.3)
+            top = round(self.horizon - height * (1 - float(np.interp(d, *self.FUJI))))
             n = norm(((0.35 if x > cx else -0.35), -0.5, 0.8))
             c.rect(x, top, x + 1, self.horizon + 2, rock, normal=n)
-            # snow: a solid cap at the summit, then fingers down the ridges with bare
-            # gullies between them (every third pair of columns)
-            reach = height * snow_share * 0.6 * (1 - d * 2.6)
-            pair = int(x - cx + 64) // 2
-            finger = 0.15 if pair % 3 == 2 else fingers[pair % 64]
-            depth = 2 * (1 - d * 4) + reach * finger
+            # snow: a 2-3 px cap at the summit, then 1-px streaks down the slope with
+            # bare rock between them; streaks thin out and shorten away from the top
+            reach = height * snow_share * 0.55 * (1 - d * 2.6)
+            streak = fingers[int(x - cx + 64) % 64] if x % (2 if d < 0.3 else 3) == 0 else 0.0
+            depth = max(3 * (1 - d * 6), reach * streak)
             if depth >= 1:
                 c.t = PEAK
                 c.rect(x, top, x + 1, top + round(depth), snow, normal=n)
                 c.t = SOLID
+                if reach * streak > 4 and fingers[int(x * 7) % 64] > 0.6:  # a snowfield left below a gully
+                    y0 = top + round(depth) + 2
+                    c.t = PEAK
+                    c.rect(x, y0, x + 1, y0 + 1, snow, normal=n)
+                    c.t = SOLID
 
     def skyline(self, c: Canvas):
         """The far city on the horizon: a low band of blocks with a few mid-rises, all in
@@ -180,12 +191,12 @@ class Lookout:
         rng = self.rng(1)
         w, base = self.w, self.horizon + 1
         cols = [(118, 110, 160), (110, 104, 152), (126, 116, 168), (104, 98, 146)]
-        c.z, c.t = 0.88, SOLID
+        c.z, c.t = 0.78, SOLID  # in front of the ridges, behind the city
         flat = norm((0, -0.3, 0.9))
         x = 0
         while x < w:  # low far fabric, 1-4 px over the ridge foot
             bw = int(rng.integers(3, 9))
-            top = base - int(rng.integers(1, 5))
+            top = base - int(rng.integers(2, 5))
             c.rect(x, top, x + bw, base + 6, cols[rng.integers(len(cols))], normal=flat)
             if rng.random() < 0.3:  # a lit window or two
                 c.px(x + int(rng.integers(0, bw)), top + 1, (90, 84, 120), kind=WINDOW, rand=rng.random(), ecol=WARM)
@@ -194,7 +205,7 @@ class Lookout:
         for i in range(self.screens):
             for _ in range(int(rng.integers(3, 6))):
                 mx = int((i + rng.uniform(0.05, 0.95)) * self.screen)
-                tall = 8 if fuji[0] < mx < fuji[1] else 13  # keep Fuji's slopes clear
+                tall = 6 if fuji[0] < mx < fuji[1] else 9  # under the ridge, now and then just over
                 self.midrise(c, mx, base, int(rng.integers(5, 10)), int(rng.integers(5, tall)),
                              cols[rng.integers(len(cols))], rng)
 
@@ -255,7 +266,12 @@ class Lookout:
                 d = self.district(x)
                 bh = int(rng.uniform(4.5, 6.2) * s) + 2
                 if r <= 5 and rng.random() < 0.03 + 0.08 * max(0, d):
-                    self.block(c, x, base, int(bw * 1.1), int(bh * rng.uniform(2.2, 3.4)), s, rng)
+                    # mid-rise; in the far rows it stays under the ridge so the hills read
+                    tall = int(bh * rng.uniform(2.2, 3.4))
+                    under_fuji = abs(x - self.w * 0.81) < self.screen * 0.3
+                    if r <= 3 or under_fuji:
+                        tall = min(tall, base - (self.horizon - self.RIDGE + 1))
+                    self.block(c, x, base, int(bw * 1.1), tall, s, rng)
                 elif s >= 1.15:
                     self.house(c, x, base, bw, bh, s, rng)
                 else:
