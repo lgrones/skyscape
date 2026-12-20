@@ -363,7 +363,7 @@ class Lookout:
                     self.house(c, x, base, bw, bh, s, rng)
                 else:
                     self.building(c, x, base, bw, bh, s, rng, warm=d < 0.3)
-                x += bw + int(rng.integers(0, 2 + int(s * 2)))
+                x += bw + int(rng.integers(0, 2 + int(s * 2))) + (int(rng.integers(1, 4 + int(s * 2))) if s >= 1.15 else 0)
             c.t = FOLIAGE  # garden trees between the houses
             for _ in range(int(self.w / 45)):
                 tx, rr = rng.uniform(0, self.w), 1.5 + 2.2 * s
@@ -477,6 +477,7 @@ class Lookout:
         fh = bh / floors
         if floors == 2:  # band between the floors
             c.rect(x, top + fh, x + bw, top + fh + 1, scale(wall, 0.86), normal=UP)
+        balcony = floors == 2 and rng.random() < 0.55
         ww, wh = max(2, round(1.6 * s)), max(2, round(1.5 * s))
         for f in range(floors):
             wy = int(top + f * fh + fh * 0.35)
@@ -487,20 +488,28 @@ class Lookout:
                     c.rect(wx, base - wh - 1, wx + ww, base, scale(wall, 0.55))
                     continue
                 c.rect(wx - 1, wy - 1, wx + ww + 1, wy + wh + 1, scale(wall, 0.8))  # frame
-                lit = WARM if rng.random() < 0.85 else COOL
+                lit = FLAT if rng.random() < 0.85 else COOL
                 c.rect(wx, wy, wx + ww, wy + wh, scale(wall, 0.6), kind=WINDOW, rand=rng.random(), ecol=lit)
-        rh = max(2, round(rng.uniform(2.6, 3.8) * s))
-        eave = max(1, round(0.8 * s))
-        if rng.random() < 0.4:  # gable seen from the side: a triangle, one slope lit, one shaded
+            if balcony and f == 0:  # upper-floor balcony: a rail with posts across the front
+                by = int(top + fh) - 1
+                bx0, bx1 = int(x + bw * 0.12), int(x + bw * 0.62)
+                c.rect(bx0, by - max(1, round(0.8 * s)), bx1, by - max(1, round(0.8 * s)) + 1, scale(wall, 0.7))
+                for px_ in range(bx0, bx1, 3):
+                    c.rect(px_, by - max(1, round(0.8 * s)), px_ + 1, by + 1, scale(wall, 0.7))
+        # low kawara roofs with wide eaves, as in the painting: the walls carry the house
+        rh = max(2, round(rng.uniform(1.3, 1.8) * s))
+        eave = max(1, round(1.0 * s))
+        if rng.random() < 0.15:  # now and then a gable end facing us
             mid = x + bw / 2
-            c.poly([(x - eave, top + 1), (mid, top - rh * 1.3), (mid, top + 1)], roof, normal=norm((-0.5, -0.7, 0.5)))
-            c.poly([(mid, top - rh * 1.3), (x + bw + eave, top + 1), (mid, top + 1)], roof, normal=norm((0.5, -0.7, 0.5)))
+            c.poly([(x - eave, top + 1), (mid, top - rh * 1.4), (mid, top + 1)], roof, normal=norm((-0.5, -0.7, 0.5)))
+            c.poly([(mid, top - rh * 1.4), (x + bw + eave, top + 1), (mid, top + 1)], roof, normal=norm((0.5, -0.7, 0.5)))
         else:  # hip roof
             c.poly([(x - eave, top + 1), (x + bw * 0.22, top - rh), (x + bw * 0.78, top - rh), (x + bw + eave, top + 1)],
                    roof, normal=norm((0, -0.75, 0.55)))
         c.rect(x - eave, top, x + bw + eave, top + 1, scale(roof, 0.7))  # eave shadow line
-        for tx in range(int(x + 1), int(x + bw), 3):  # tile rows
-            c.rect(tx, top - rh + 1, tx + 1, top, scale(roof, 0.88), normal=norm((0, -0.75, 0.55)))
+        for tx in range(int(x + 1), int(x + bw), 3):  # tile rows, faint
+            c.rect(tx, top - rh + 1, tx + 1, top, scale(roof, 0.94), normal=norm((0, -0.75, 0.55)))
+        c.rect(x + bw * 0.22, top - rh, x + bw * 0.78, top - rh + 1, scale(roof, 1.12), normal=UP)  # ridge
 
     def block(self, c: Canvas, x, base, bw, bh, s, rng):
         """A mid-rise apartment block: flat roof, balconies, rows of windows."""
