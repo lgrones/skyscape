@@ -21,11 +21,15 @@ from pathlib import Path
 import numpy as np
 
 from . import apply as wall
+from . import artwork
 from . import weather as wx
 from . import live
 from .render import composite, precip, render_layers, sky_state, to_image
 
-SCALE = 8
+# The painted panorama in art/ is the scene when present (SKYSCAPE_PROCEDURAL=1 forces the
+# procedural one); it is drawn at 4x, the procedural city at 8x.
+USE_ART = artwork.available() and not os.environ.get("SKYSCAPE_PROCEDURAL")
+SCALE = artwork.SCALE if USE_ART else 8
 INTERVAL_MIN = 10
 
 # test scenes for `skyscape debug`: (name, month-day and time, weather preset)
@@ -74,9 +78,13 @@ def panorama(args, layout):
     when = parse_when(args.at)
     width = layout.width // SCALE
     height = layout.height // SCALE
-    layers = render_layers(when, lat, lon, weather, width, height)
-    flat = composite(layers)
-    precip(flat, sky_state(when, lat, lon, weather), when, 11)
+    if USE_ART:
+        layers = artwork.render_layers(when, width, height)
+        flat = composite(layers)
+    else:
+        layers = render_layers(when, lat, lon, weather, width, height)
+        flat = composite(layers)
+        precip(flat, sky_state(when, lat, lon, weather), when, 11)
     return to_image(np.clip(flat, 0, 1), SCALE), layers
 
 
