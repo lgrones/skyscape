@@ -123,47 +123,38 @@ vec4 planeAt(vec2 p) {
     return vec4(0.0);
 }
 
-// petals in spring, leaves in autumn: each 10 px column of the panorama now and then
-// lets one go from a tree crown (checked in the leaves layer); it sinks slowly with a
-// sway, leaves tumbling over two pixels, and is gone when it reaches the path
+// petals in spring, leaves in autumn: a few drift down through the whole picture on the
+// wind, swaying, from above the top edge to below the bottom; a third of them nearer
+// (2 px), the rest 1 px; leaves tumble between two shades. In front of everything.
 vec4 fallingAt(vec2 p) {
     bool spring = month > 2.5 && month < 4.5;
     bool autumn = month > 9.5 && month < 11.5;
     if (!(spring || autumn) || rain > 0.5) return vec4(0.0);
-    float cw = 10.0;
-    for (int dc = -1; dc <= 1; dc++) {
-        float c = floor(p.x / cw) + float(dc);
-        float period = 10.0 + 8.0 * hash(vec2(c, 1.3));
-        float ofs = hash(vec2(c, 2.1)) * period;
+    float drift = slant * (1.0 + wind / 6.0);
+    for (int i = 0; i < 24; i++) {
+        float fi = float(i);
+        if (autumn && i >= 16) break;
+        float period = 16.0 + 10.0 * hash(vec2(fi, 1.3));
+        float ofs = hash(vec2(fi, 2.1)) * period;
         float cyc = floor((time + ofs) / period);
         float t = time + ofs - cyc * period;
-        if (hash(vec2(c, cyc)) > (spring ? 0.8 : 0.6)) continue;
-        float sx = c * cw + hash(vec2(cyc, c)) * cw;
-        // from a crown: the first of three heights where this column has leaves; in spring
-        // petals also drift in on the wind from trees out of view
-        float sy = -1.0;
-        for (int k = 0; k < 3; k++) {
-            float yy = 132.0 + 10.0 * float(k);
-            if (sy < 0.0 && texel(leaves, panoSize, vec2(sx, yy)).a > 0.5) sy = yy - 6.0 * hash(vec2(c, cyc + float(k)));
-        }
-        if (sy < 0.0) {
-            if (!spring || hash(vec2(cyc, c + 7.0)) > 0.35) continue;
-            sy = 112.0 + 20.0 * hash(vec2(c + 0.5, cyc));
-        }
-        float y = sy + (4.0 + 4.0 * hash(vec2(c, cyc + 0.7))) * t;
-        if (y > pathY + 1.0) continue;
-        float x = sx + 3.0 * sin(t * (1.1 + hash(vec2(cyc, c + 3.0))) + c);
+        float speed = 11.0 + 6.0 * hash(vec2(fi, cyc + 0.7));
+        float y = -4.0 + speed * t;
+        if (y > panoSize.y + 2.0) continue;
+        float x = hash(vec2(cyc, fi)) * panoSize.x + drift * t + 4.0 * sin(t * (1.1 + hash(vec2(cyc, fi + 3.0))) + fi);
         vec2 d = floor(p) - floor(vec2(x, y));
-        float flip = step(0.5, fract(t * 1.4 + hash(vec2(c, 5.0))));
-        bool hit = (d.x == 0.0 && d.y == 0.0) || (autumn && flip > 0.5 && d.x == 1.0 && d.y == 0.0);
+        bool big = mod(fi, 3.0) < 0.5;
+        bool hit = big ? (d.x >= 0.0 && d.x <= 1.0 && d.y >= 0.0 && d.y <= (spring ? 0.0 : 1.0))
+                       : (d.x == 0.0 && d.y == 0.0);
         if (!hit) continue;
+        float flip = step(0.5, fract(t * 1.4 + hash(vec2(fi, 5.0))));
         vec3 pc;
         if (spring) {
             pc = flip > 0.5 ? vec3(0.98, 0.8, 0.86) : vec3(0.9, 0.64, 0.75);
         } else {
-            float pick = hash(vec2(c, cyc + 9.0));
+            float pick = hash(vec2(fi, cyc + 9.0));
             pc = pick < 0.4 ? vec3(0.86, 0.46, 0.18) : (pick < 0.75 ? vec3(0.72, 0.28, 0.16) : vec3(0.88, 0.68, 0.28));
-            pc *= flip > 0.5 ? 1.0 : 0.82;
+            pc *= flip > 0.5 ? 1.0 : 0.8;
         }
         return vec4(pc * (1.0 - 0.7 * darkness), 1.0);
     }
@@ -307,12 +298,10 @@ void main() {
     if (behindTrees)
         col = mix(col, lv.rgb, lv.a);
 
-    if (behindTrees) {  // petals and leaves fall in front of the houses, behind the fence
-        vec4 fl = fallingAt(p);
-        col = mix(col, fl.rgb, fl.a);
-    }
     vec4 ff = firefliesAt(p);  // fireflies
     col = mix(col, ff.rgb, ff.a);
+    vec4 fl = fallingAt(p);  // petals and leaves on the wind, nearest of all
+    col = mix(col, fl.rgb, fl.a);
 
     // cloud shadows drift over the city on a sunny day with scattered clouds: read from
     // the cloud strip itself (so they move and are shaped like the clouds), a flat shade
