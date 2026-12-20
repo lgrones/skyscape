@@ -11,14 +11,20 @@ painting; fence posts are evened out.
 
 Organic parts (houses, roofs, windows, trees) are left for the hand pass.
 
+The sky is keyed: it is palette entry SKY (pure green) in the master, so the master
+is its own sky mask. On screen each green pixel shows its row's clean band colour
+(art/sky.json); later the live sky replaces it. Paint green to make a pixel sky.
+
     skyscape art init     writes art/master.png (refuses to overwrite hand edits)
     skyscape art check    writes art/check.png, marking lone pixels to look at
 """
 
+import json
+
 import numpy as np
 from PIL import Image
 
-from .artwork import ART, MASTER, ORIGINAL
+from .artwork import ART, MASTER, ORIGINAL, SKY, SKY_KEY, SKY_RAMP
 
 W, H = 960, 180
 LUMA = np.array([0.3, 0.59, 0.11])
@@ -50,7 +56,7 @@ class Painting:
         self.idx = np.asarray(im)
         self.palette = im.getpalette()[: 3 * 96]
         self.pal = np.asarray(self.palette, np.float32).reshape(-1, 3)
-        self.luma = self.pal @ LUMA
+        self.luma = np.append(self.pal @ LUMA, 255.0)  # the sky key counts as bright
 
     def mode(self, x0, x1, y0, y1, exclude=()):
         """Commonest painted colour over the 960-grid box [x0, x1) x [y0, y1)."""
@@ -68,23 +74,80 @@ class Painting:
 
 
 def decabled(p: Painting) -> np.ndarray:
-    """The painting's colours with the painted cables taken out of the sky (1920 grid)."""
-    rgb = p.pal[p.idx].copy()
+    """The painting with the painted cables taken out of the sky (1920 grid, palette indices)."""
+    idx = p.idx.copy()
     dark = p.luma[p.idx] < 75
     keep = np.ones(2 * W, bool)
     for x, _, _ in POLES:
         keep[2 * (x - 15) : 2 * (x + SHAFT_W + 16)] = False  # crossarm and transformer
     for y in range(1, 2 * 32):
         cols = dark[y] & keep
-        rgb[y, cols] = rgb[y - 1, cols]  # copies down from the sky above; cables are 2 rows thick
-    return rgb
+        idx[y, cols] = idx[y - 1, cols]  # copies down from the sky above; cables are 2 rows thick
+    return idx
 
 
-def base(p: Painting) -> np.ndarray:
+def base(p: Painting, idx) -> np.ndarray:
     """Each 2x2 block averaged (in linear light), then mapped to the palette."""
-    lin = (decabled(p) / 255) ** 2.2
+    lin = (p.pal[idx] / 255) ** 2.2
     avg = lin.reshape(H, 2, W, 2, 3).mean((1, 3)) ** (1 / 2.2) * 255
     return p.quantize(avg)
+
+
+def _grow(seed, allowed):
+    while True:
+        g = seed.copy()
+        g[1:] |= seed[:-1]
+        g[:-1] |= seed[1:]
+        g[:, 1:] |= seed[:, :-1]
+        g[:, :-1] |= seed[:, 1:]
+        g &= allowed
+        if (g == seed).all():
+            return seed
+        seed = g
+
+
+def sky_mask(p: Painting, idx):
+    """Sky of the painting (1920 grid) and the clean band colour of each row.
+
+    The painted sky is one exact colour per row band. A pixel is sky when it matches
+    the band of its row (or a near one) and connects to the open sky; painted clouds
+    and the moon (warm, bright, above Fuji's peak) count as sky. Below the cloud line
+    the horizon glow is told apart from the purple hills by being warmer (r > b).
+    """
+    horizon, cloud_line = 2 * 106, 2 * 82
+    h, w = idx.shape
+    rgb = p.pal[idx] / 255
+    lum = rgb @ LUMA
+    ramp = np.zeros(h, int)
+    for y in range(h):
+        if y < horizon + 20:
+            ok = np.ones(w, bool) if y < cloud_line else rgb[y, :, 0] > rgb[y, :, 2]
+            ramp[y] = np.bincount(idx[y][ok], minlength=96).argmax() if ok.any() else ramp[y - 1]
+        else:
+            ramp[y] = ramp[y - 1]
+    near = np.zeros((h, w), bool)
+    for d in range(-3, 4):
+        band = p.pal[ramp[np.clip(np.arange(h) + d, 0, h - 1)]] / 255
+        near |= np.abs(rgb - band[:, None, :]).max(-1) < 0.03
+    cloud = (rgb[..., 0] > rgb[..., 2]) & (lum > 0.5)
+    cloud[cloud_line:] = False
+    allowed = near | cloud
+    allowed[horizon + 4 :] = False  # the hills stand behind the whole city: no sky below them
+    seed = np.zeros((h, w), bool)
+    seed[:cloud_line] = allowed[:cloud_line]
+    sky = _grow(seed, allowed)
+    # bits left floating in the sky (cloud shadows, cable ends): sky too, unless attached
+    # to the city or the corner house
+    # (the poles don't hold anything up: pole() redraws them whole)
+    solid = ~sky
+    for x, _, _ in POLES:
+        solid[: horizon - 10, 2 * (x - 16) : 2 * (x + SHAFT_W + 26)] = False
+    anchor = np.zeros((h, w), bool)
+    anchor[horizon:] = solid[horizon:]  # Fuji and the tower hang on to the hills and the city
+    anchor[140:, :48] = solid[140:, :48]  # the corner house, from its roof down
+    held = _grow(anchor, solid)
+    sky |= ~held
+    return sky, ramp
 
 
 def sky(p: Painting):
@@ -118,20 +181,17 @@ def cables(p: Painting, m):
         line(m, lower, lo, hi, color)
 
 
-def clear_hardware(p: Painting, m, x):
-    """Leftovers of the painted crossarm and transformer become the row's sky colour."""
-    for y in range(0, 50):
-        sky_row = np.bincount(m[y, x + 30 : x + 60], minlength=96).argmax()
-        cols = np.arange(x - 15, x + SHAFT_W + 18)
-        dark = p.luma[m[y, cols]] < 80
-        m[y, cols[dark]] = sky_row
+def clear_hardware(m, x):
+    """The painted crossarm and transformer (and their leftovers) become sky; pole() redraws them."""
+    m[:50, x - 15 : x + SHAFT_W + 18] = SKY
 
 
 def pole(p: Painting, m, x, top, arm):
-    clear_hardware(p, m, x)
+    clear_hardware(m, x)
     px, _, parm = POLES[0]  # colours come from the left pole
     shaft = [p.mode(px + i, px + i + 1, 36, 48) for i in range(SHAFT_W)]
     outline = p.darkest(px, px + SHAFT_W, 36, 48)
+    m[:100, x - 1] = m[:100, x + SHAFT_W] = SKY  # the painted edges of the shaft, down to the hills
     for i, c in enumerate(shaft):
         m[top + 1 : CURB + 1, x + i] = c
     m[top, x + 1 : x + SHAFT_W - 1] = shaft[1 : SHAFT_W - 1]  # rounded top
@@ -196,13 +256,18 @@ def fence(m):
 
 def build() -> Image.Image:
     p = Painting()
-    m = base(p)
+    idx = decabled(p)
+    m = base(p, idx)
+    sky1920, ramp = sky_mask(p, idx)
+    key = sky1920.reshape(H, 2, W, 2).sum((1, 3)) >= 3  # mixed edge pixels stay for the hand pass
+    m[key] = SKY
+    SKY_RAMP.write_text(json.dumps([[int(v) for v in p.pal[ramp[2 * r]]] for r in range(H)]) + "\n")
     fence(m)
     for x, top, arm in POLES:
         pole(p, m, x, top, arm)
     cables(p, m)
     img = Image.fromarray(m, "P")
-    img.putpalette(p.palette)
+    img.putpalette(p.palette + list(SKY_KEY))
     return img
 
 
@@ -219,6 +284,7 @@ def check() -> str:
     m = np.asarray(Image.open(MASTER))
     k = np.pad(m, 1, mode="edge")
     lone = np.all([m != k[:-2, 1:-1], m != k[2:, 1:-1], m != k[1:-1, :-2], m != k[1:-1, 2:]], axis=0)
+    lone &= m != SKY
     out = np.zeros((*m.shape, 4), np.uint8)
     out[lone] = (255, 40, 40, 200)
     Image.fromarray(out, "RGBA").save(ART / "check.png")

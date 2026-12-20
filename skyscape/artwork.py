@@ -11,6 +11,7 @@ For now both are shown as painted: no relighting, no masks. Those come back once
 pixels are right; the first relight attempt is in git (commit 30379a2).
 """
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -27,6 +28,9 @@ MASTER = ART / "master.png"
 MASTER_ASE = ART / "master.aseprite"
 SOURCE_FILE = STATE / "art"
 SCALES = {"original": 4, "master": 8}
+SKY = 96  # palette entry that marks sky in the master
+SKY_KEY = (0, 255, 0)
+SKY_RAMP = ART / "sky.json"  # clean band colour per row, shown where the master is sky
 
 
 def available() -> bool:
@@ -100,9 +104,14 @@ def make_aseprite() -> None:
 
 def render_layers(width: int, height: int) -> Layers:
     """The chosen source as the base layer; every animated layer empty."""
-    img = Image.open(path()).convert("RGB")
+    img = Image.open(path())
     if img.size != (width, height):
         raise SystemExit(f"{path().name} is {img.size[0]}x{img.size[1]}, the monitors want {width}x{height}")
+    rgb = np.asarray(img.convert("RGB"), np.float32) / 255
+    if source() == "master":
+        sky = np.asarray(img) == SKY if img.mode == "P" else np.all(rgb == np.array(SKY_KEY) / 255, -1)
+        ramp = np.asarray(json.loads(SKY_RAMP.read_text()), np.float32) / 255
+        rgb = np.where(sky[..., None], ramp[:, None, :], rgb)
     h, w = height, width
     params = {
         "time": 0.0, "cloud_speed": 0.0, "cloud_margin": CLOUD_MARGIN, "wind": 0.0, "rain": 0.0,
@@ -111,7 +120,7 @@ def render_layers(width: int, height: int) -> Layers:
         "precip_color": [0.7, 0.76, 0.88],
     }
     return Layers(
-        base=np.dstack([np.asarray(img, np.float32) / 255, np.ones((h, w), np.float32)]),
+        base=np.dstack([rgb, np.ones((h, w), np.float32)]),
         clouds=np.zeros((h, w + 2 * CLOUD_MARGIN, 4), np.float32),
         leaves=np.zeros((h, w, 4), np.float32),
         fx=np.zeros((h, w, 4), np.uint8),
