@@ -67,6 +67,7 @@ PRESETS = {
     "frost": Weather(cloud_cover=0, code=0, visibility=60000, temperature=-7),  # hoarfrost, no snow
     "showers": Weather(cloud_cover=60, code=80, precipitation=0.3, temperature=18),  # rain in sunshine
     "thin": Weather(cloud_cover=40, code=2),  # thin high cloud
+    "breezy": Weather(cloud_cover=25, code=1, wind_speed=22, temperature=20),
 }
 
 

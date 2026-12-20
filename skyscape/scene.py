@@ -62,6 +62,11 @@ def meteor_shower(when) -> bool:
     return md in {(1, 3), (1, 4), (8, 11), (8, 12), (8, 13), (12, 13), (12, 14)}
 
 
+def koinobori_season(when) -> bool:
+    """Carp streamers fly from late April to Children's Day (5 May) and a day after."""
+    return (when.month == 4 and when.day >= 20) or (when.month == 5 and when.day <= 6)
+
+
 def obon(when) -> bool:
     """Obon, 13-16 August: paper lanterns strung out in the evening."""
     return when.month == 8 and 13 <= when.day <= 16 and when.hour >= 17
@@ -121,6 +126,7 @@ class Lookout:
         self.balconies = []  # (x0, x1, rail y) on the front houses, for laundry
         self.laundry = 0.0  # share of balconies airing laundry or futons (set from the weather)
         self.konbini = None  # (x0, x1) of the convenience store in the front row
+        self.koinobori = []  # pole tops (x, y) for the live layer's carp streamers
         self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
 
     def rng(self, salt: int):
@@ -657,6 +663,16 @@ class Lookout:
         c.rect(x - eave, top, x + bw + eave, top + 1, scale(roof, 0.7))  # eave shadow line
         if base >= self.path_y(0) - 3:  # the front row: close enough to show icicles
             self.eaves.append((x - eave, x + bw + eave, int(top + 1), 1.0, c.z))
+            spread = all(abs(x - kx) > 120 for kx, _ in self.koinobori)  # spread out, clear of the left edge
+            if koinobori_season(self.when) and len(self.koinobori) < 3 and x > 70 and spread and (int(x) * 7919) % 5 < 3:
+                # a family with children flies carp: a tall pole beside the house, a gold
+                # ball on top (the streamers themselves move in the live layer)
+                px_ = int(x + bw + eave + 1)
+                ptop = int(top - rh - 20)
+                c.rect(px_, ptop, px_ + 1, int(base), (206, 200, 190), normal=side_normal(True))
+                c.px(px_, ptop - 1, (236, 196, 80))
+                c.rect(px_ - 1, ptop + 1, px_ + 2, ptop + 2, (150, 150, 156))  # the arrow wheel
+                self.koinobori.append((px_ + 0.5, ptop + 3.0))
         for tx in range(int(x + 1), int(x + bw), 3):  # tile rows, faint, inside the roof's outline
             y0 = math.ceil(float(np.interp(tx + 0.5, *edge))) + 1
             if y0 < top:

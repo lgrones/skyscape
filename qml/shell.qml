@@ -140,6 +140,9 @@ ShellRoot {
                     property real horizonY: root.manifest?.horizon ?? 108
                     property real fireworks: root.manifest?.fireworks ? 1 : 0
                     property real meteors: root.manifest?.meteors ?? 1
+                    property vector4d koiA: Qt.vector4d(root.manifest?.koinobori?.[0] ?? -1, root.manifest?.koinobori?.[1] ?? -1,
+                                                        root.manifest?.koinobori?.[2] ?? -1, root.manifest?.koinobori?.[3] ?? -1)
+                    property point koiB: Qt.point(root.manifest?.koinobori?.[4] ?? -1, root.manifest?.koinobori?.[5] ?? -1)
                     property vector4d trunks: {
                         const t = (root.manifest?.trunks ?? []).concat([-1000, -1000, -1000, -1000]);
                         return Qt.vector4d(t[0], t[1], t[2], t[3]);

@@ -72,6 +72,7 @@ SCENES = [
     ("rainbow", "06-10T19:30", "showers"),  # rain in evening sun
     ("moon-halo", "01-02T22:00", "thin"),  # thin cloud, bright moon
     ("laundry-day", "05-16T11:00", "clear"),  # a sunny Saturday: futons and washing out
+    ("koinobori", "05-03T13:00", "breezy"),  # carp streamers flying for Children's Day
 ]
 
 

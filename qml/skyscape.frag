@@ -37,6 +37,8 @@ layout(std140, binding = 0) uniform buf {
     float horizonY;    // the horizon's row
     float fireworks;   // 1 on a festival evening or at New Year's midnight
     float meteors;     // shooting-star rate: 1, or 4 on a meteor shower's night
+    vec4 koiA;         // carp-streamer pole tops 1 and 2 (x, y), -1 when unused
+    vec2 koiB;         // and 3
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -276,6 +278,40 @@ vec4 meteorAt(vec2 p) {
     return vec4(vec3(1.0, 0.98, 0.92), keep * (along < 0.6 ? 1.0 : 0.25 + 0.6 * fade));
 }
 
+// one carp streamer hanging from (px, py): it flies downwind, droops in still air, a
+// ripple running along it; a white eye, scales in a checker, a forked tail
+vec4 carp(vec2 p, vec2 top, float len, vec3 body) {
+    float amp = clamp(wind / 18.0, 0.12, 1.0);
+    float droop = mix(1.35, 0.12, amp);  // radians below the horizontal
+    float dir = -slant;  // downwind
+    vec2 d = floor(p) + 0.5 - top;
+    float along = d.x * dir * cos(droop) + d.y * sin(droop);
+    float across = -d.x * dir * sin(droop) + d.y * cos(droop);
+    across -= sin(time * 5.0 - along * 0.7) * amp * 0.9 * (along / len);
+    if (along < 0.0 || along > len) return vec4(0.0);
+    float hw = 1.6 * (1.0 - 0.55 * along / len);
+    bool tail = along > len - 2.0 && abs(across) < 0.5;  // the fork
+    if (abs(across) > hw || tail) return vec4(0.0);
+    vec3 c = body;
+    if (along < 1.5 && across < -0.2 && across > -1.2) c = vec3(0.96);  // the eye
+    else if (mod(floor(p.x) + floor(p.y), 2.0) < 0.5) c *= 1.18;  // scales
+    return vec4(c * (1.0 - 0.7 * darkness), 1.0);
+}
+
+vec4 koinoboriAt(vec2 p) {
+    vec4 res = vec4(0.0);
+    for (int i = 0; i < 3; i++) {
+        vec2 top = i == 0 ? koiA.xy : (i == 1 ? koiA.zw : koiB);
+        if (top.x < 0.0) continue;
+        if (abs(p.x - top.x) > 18.0 || p.y < top.y - 2.0 || p.y > top.y + 30.0) continue;
+        vec4 k = carp(p, top, 14.0, vec3(0.16, 0.17, 0.24));
+        if (k.a < 0.5) k = carp(p, top + vec2(0.0, 6.0), 11.0, vec3(0.84, 0.24, 0.2));
+        if (k.a < 0.5) k = carp(p, top + vec2(0.0, 12.0), 9.0, vec3(0.24, 0.43, 0.82));
+        if (k.a > 0.5) res = k;
+    }
+    return res;
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -395,6 +431,10 @@ void main() {
     if (behindTrees)
         col = mix(col, lv.rgb, lv.a);
 
+    if (behindTrees) {  // carp streamers over the front houses in spring
+        vec4 ko = koinoboriAt(p);
+        col = mix(col, ko.rgb, ko.a);
+    }
     vec4 ff = firefliesAt(p);  // fireflies
     col = mix(col, ff.rgb, ff.a);
     vec4 fl = fallingAt(p);  // petals and leaves on the wind, nearest of all
