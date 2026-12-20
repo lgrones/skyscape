@@ -16,7 +16,7 @@ from PIL import Image, ImageFilter
 
 from . import astro
 from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, WIRE, Canvas
-from .scene import Lookout
+from .scene import fireworks, Lookout
 from .weather import Weather
 
 # 2x2 thresholds: below .3 stays, .3-.7 is a checkerboard, above .7 steps up
@@ -421,6 +421,10 @@ def shade(c: Canvas, L: Light):
     if weather.snow_depth > 0.005 or weather.snow:  # snow on anything facing up
         up = (n[..., 1] < -0.45) & solid
         lit[up] = mix(lit[up], np.array([0.95, 0.96, 1.0], np.float32) * shadecol[up], 0.85)
+    elif weather.temperature < 0 and s.hour < 11 and s.cloudiness < 0.5:  # hoarfrost on a clear morning
+        up = (n[..., 1] < -0.45) & solid
+        k = 0.45 * min(1.0, -weather.temperature / 4)
+        lit[up] = mix(lit[up], np.array([0.86, 0.9, 0.97], np.float32) * shadecol[up], k)
 
     if L.sun_vis > 0 and el < 25:  # rim light where an edge faces the sun over something farther away
         side = 1 if L.sun_dir[0] > 0 else -1
@@ -467,7 +471,12 @@ def shade(c: Canvas, L: Light):
 
     # haze toward the horizon colour, stronger in fog and rain
     haze_k = 0.7 + 0.15 * s.summer + (0.2 if weather.fog else 0) + (0.12 * weather.intensity if (weather.rain or weather.snow) else 0)
-    haze = np.clip((c.depth - 0.12) / 0.88, 0, 1) ** (0.7 if weather.fog else 2.4) * haze_k
+    # visibility: the default 30 km leaves this as it was; a hazy 6 km day swallows Fuji,
+    # a crisp 70 km winter morning shows it sharp
+    d = math.log10(max(500.0, weather.visibility) / 30000)
+    haze_k *= float(np.clip(1 - 0.8 * d, 0.6, 1.8))
+    expo = 0.7 if weather.fog else 2.4 * float(np.clip(1 + 0.5 * d, 0.6, 1.4))
+    haze = np.clip((c.depth - 0.12) / 0.88, 0, 1) ** expo * haze_k
     # far silhouettes take one flat haze level each; the checker between levels is for
     # near surfaces only, where it reads as texture rather than noise
     haze = np.where((c.tag == FOLIAGE) & (c.depth <= 0.6), steps(haze, 5), np.round(haze * 5) / 5)
@@ -582,6 +591,15 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         out = 1 - (1 - out) * (1 - bloom)
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)
+    if weather.temperature <= -2 and weather.snow_depth > 0.005:  # icicles under the near eaves
+        ice = np.clip(L.sky_light * 1.5 + L.sun_col * L.sun_vis * 0.35, 0, 1) * np.array([0.9, 0.96, 1.05], np.float32)
+        irng = np.random.default_rng(seed + 7)
+        for x0, x1, y in scene.eaves:
+            for x in range(int(x0) + 1, int(x1) - 1):
+                if irng.random() < 0.28 and 0 <= x < width:  # sparse, a few long ones among short
+                    for k in range(int(irng.choice([1, 1, 2, 2, 3, 4]))):
+                        if y + k < height:
+                            out[y + k, x] = np.clip(ice, 0, 1)
     base = np.dstack([np.clip(out, 0, 1), (~sky_px).astype(np.float32)])
 
     tc, train_y, train_z = scene.train
@@ -640,6 +658,9 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "path_y": float(scene.path_y(0)),
         "chimney": [float(v) for v in scene.chimney],
         "hour": when.hour + when.minute / 60,  # the bathhouse smokes from afternoon to midnight
+        "temperature": float(weather.temperature),  # heat shimmer from 28 degrees
+        "horizon": float(scene.horizon),
+        "fireworks": fireworks(when),
     }
     # sky pixels carry no light to toggle, so `alt` holds the sky without glow there: the
     # live layer draws the clouds onto that and puts the glow back on top, or a cloud

@@ -22,6 +22,7 @@ class Weather:
     temperature: float = 10  # deg C
     wind_speed: float = 5  # km/h
     wind_direction: float = 270  # deg, where it blows from
+    visibility: float = 30000  # m: hazy days fade the distance, clear ones show Fuji sharp
 
     @property
     def rain(self) -> bool:
@@ -60,6 +61,10 @@ PRESETS = {
     "storm": Weather(cloud_cover=100, code=95),
     "snow": Weather(cloud_cover=100, code=73, snow_depth=0.1, temperature=-2),
     "snowy": Weather(cloud_cover=20, code=1, snow_depth=0.15, temperature=-4),
+    "hazy": Weather(cloud_cover=15, code=1, visibility=6000, temperature=24),
+    "crisp": Weather(cloud_cover=0, code=0, visibility=70000, temperature=3),
+    "hot": Weather(cloud_cover=10, code=1, visibility=15000, temperature=35),
+    "frost": Weather(cloud_cover=0, code=0, visibility=60000, temperature=-7),  # hoarfrost, no snow
 }
 
 
@@ -111,7 +116,8 @@ def current(lat: float, lon: float) -> Weather:
     except (OSError, KeyError, TypeError, json.JSONDecodeError):
         cached = None
 
-    fields = "temperature_2m,weather_code,cloud_cover,precipitation,snow_depth,wind_speed_10m,wind_direction_10m"
+    fields = ("temperature_2m,weather_code,cloud_cover,precipitation,snow_depth,wind_speed_10m,"
+              "wind_direction_10m,visibility")
     query = urllib.parse.urlencode({"latitude": lat, "longitude": lon, "current": fields})
     try:
         cur = _get_json(f"https://api.open-meteo.com/v1/forecast?{query}")["current"]
@@ -128,6 +134,7 @@ def current(lat: float, lon: float) -> Weather:
         temperature=cur.get("temperature_2m") or 0,
         wind_speed=cur.get("wind_speed_10m") or 0,
         wind_direction=cur.get("wind_direction_10m") or 0,
+        visibility=cur.get("visibility") or 30000,
     )
     CACHE.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"fetched": time.time(), "weather": asdict(weather)}))

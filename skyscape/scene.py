@@ -43,6 +43,21 @@ EVERGREEN = [(46, 84, 66), (38, 72, 58), (56, 92, 70)]
 DARK_LEAVES = [(34, 60, 52), (40, 70, 56), (30, 52, 48)]
 
 
+def fireworks(when) -> bool:
+    """Fireworks over the city: summer festival evenings (weekends from mid-July to the end
+    of August, 19:30 to 20:45, as Tokyo's hanabi taikai), and New Year's Eve at midnight."""
+    t = when.hour + when.minute / 60
+    summer = (when.month == 7 and when.day >= 15) or when.month == 8
+    if summer and when.weekday() >= 5 and 19.5 <= t <= 20.75:
+        return True
+    return (when.month == 12 and when.day == 31 and t >= 23.75) or (when.month == 1 and when.day == 1 and t < 0.5)
+
+
+def obon(when) -> bool:
+    """Obon, 13-16 August: paper lanterns strung out in the evening."""
+    return when.month == 8 and 13 <= when.day <= 16 and when.hour >= 17
+
+
 def season_leaves(month: int):
     if month in (3, 4):
         return [(232, 170, 190), (220, 150, 176), (240, 196, 206)]  # sakura
@@ -82,6 +97,8 @@ class Lookout:
         self.w, self.h = width, height
         self.when = when
         self.month = when.month
+        self.when = when
+        self.eaves = []  # (x0, x1, y) under the near roofs, where icicles hang in a freeze
         self.seed = seed
         self.screen = screen
         self.screens = max(1, round(width / screen))
@@ -587,6 +604,8 @@ class Lookout:
             c.poly([(x - eave, top + 1), (x + bw * 0.22, top - rh), (x + bw * 0.78, top - rh), (x + bw + eave, top + 1)],
                    roof, normal=norm((0, -0.75, 0.55)))
         c.rect(x - eave, top, x + bw + eave, top + 1, scale(roof, 0.7))  # eave shadow line
+        if base >= self.path_y(0) - 3:  # the front row: close enough to show icicles
+            self.eaves.append((x - eave, x + bw + eave, int(top + 1)))
         for tx in range(int(x + 1), int(x + bw), 3):  # tile rows, faint, inside the roof's outline
             y0 = math.ceil(float(np.interp(tx + 0.5, *edge))) + 1
             if y0 < top:
@@ -815,6 +834,27 @@ class Lookout:
         self.vending(c, int(self.screen * 0.17), rng)
         anchors = [self.utility_pole(c, x) for x in poles]
         self.wires(c, anchors)
+        if obon(self.when):
+            self.lanterns(c, poles)
+
+    def lanterns(self, c: Canvas, poles):
+        """Obon: a rope of paper lanterns between the two poles, sagging over the city,
+        red and white in turn, each glowing warm from inside (steady lamps)."""
+        c.z, c.t = 0.07, SOLID
+        (xa, xb), ya = poles, self.h * 0.68
+        rope = (40, 34, 36)
+        sag = 16
+        for x in range(xa + 6, xb):
+            u = (x - xa) / (xb - xa)
+            y = int(round(ya + sag * 4 * u * (1 - u)))
+            c.px(x, y, rope)
+            if (x - xa) % 14 == 7:  # a lantern hangs here: red or white, clearly not a window
+                red = ((x - xa) // 14) % 2 == 0
+                body, glow = ((196, 52, 44), (255, 86, 60)) if red else ((232, 226, 210), (255, 238, 205))
+                c.rect(x - 1, y + 1, x + 2, y + 2, (44, 36, 36))  # cap
+                c.rect(x - 1, y + 2, x + 2, y + 6, body, kind=LAMP, rand=0.5, ecol=glow)
+                c.px(x, y + 4, scale(body, 0.8), kind=LAMP, rand=0.5, ecol=scale(glow, 0.85))  # a rib
+                c.rect(x - 1, y + 6, x + 2, y + 7, (44, 36, 36))
 
     def corner_house(self, c: Canvas):
         """The end of a house cut by the left edge, measured off the concept painting (960
@@ -843,6 +883,7 @@ class Lookout:
                     c.px(x, y, scale(roof, 0.82), normal=norm((0.35, -0.75, 0.55)))
         c.poly([(0, roof_top(0)), (eave, Y(84)), (eave, Y(85)), (0, roof_top(0) + 1)], scale(roof, 1.25), normal=UP)  # lit edge
         c.rect(0, Y(86), eave, Y(87), scale(roof, 0.6))  # gutter
+        self.eaves.append((0, eave, Y(87)))
         c.rect(0, Y(87), body, Y(89), scale(wall, 0.6), occ=0.6)  # shadow under the eave
         # upper floor: a tall window cut by the edge, dark glass (only the one below is lit)
         c.rect(dx - 1, Y(91), dx + 5, Y(103), scale(wall, 0.45))
