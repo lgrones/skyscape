@@ -714,6 +714,7 @@ class Lookout:
         c.rect(dx - 2, Y(91), dx - 1, Y(103), scale(wall, 0.75))
         c.rect(dx + 5, Y(91), dx + 6, Y(103), scale(wall, 0.75))
         c.rect(dx + 2, Y(91), dx + 3, Y(103), scale(wall, 0.65))  # two sliding panes
+        c.rect(body - 1, Y(86), body, bottom, (112, 108, 120))  # drain pipe, behind the balcony
         # balcony sticking out past the wall
         c.rect(0, Y(104), eave - 2, Y(105), (52, 50, 64))  # rail
         for bx in range(0, eave - 2, 2):
@@ -721,10 +722,11 @@ class Lookout:
         c.rect(0, Y(113), eave - 2, Y(116), (120, 116, 128), normal=UP)  # slab
         c.rect(0, Y(115), eave - 2, Y(116), (64, 60, 74))
         c.rect(0, Y(122), body, Y(124), scale(wall, 0.7))  # floor band
-        # ground floor: a small warm window cut by the edge
-        c.rect(dx + 1, Y(135), dx + 5, Y(145), scale(wall, 0.5), kind=WINDOW, rand=0.05, ecol=FLAT)
-        c.rect(dx, Y(134), dx + 6, Y(135), scale(wall, 0.8))
-        c.rect(body - 1, Y(86), body, bottom, (112, 108, 120))  # drain pipe
+        # ground floor: one warm window, two panes in a frame
+        wx0, wx1, wy0, wy1 = dx - 1, dx + 7, Y(132), Y(142)
+        c.rect(wx0 - 1, wy0 - 1, wx1 + 1, wy1 + 1, scale(wall, 0.78))
+        c.rect(wx0, wy0, wx1, wy1, scale(wall, 0.5), kind=WINDOW, rand=0.05, ecol=FLAT)
+        c.rect((wx0 + wx1) // 2, wy0, (wx0 + wx1) // 2 + 1, wy1, scale(wall, 0.78))
 
     def ground_shadow(self, c: Canvas):
         """Behind the lower half of the fence the bottoms of houses and trees sit in deep
