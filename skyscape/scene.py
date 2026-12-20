@@ -283,11 +283,30 @@ class Lookout:
                    + [(3, "w")] * 3 + [(3, "r")] * 3 + [(7, "D")] * 2 + [(5, "R")] * 5 + [(7, "R")] * 3
                    + [(9, "R"), (11, "R"), (13, "O"), (15, "O")])
 
+    LATTICE = "tone"  # none | checker | x | tone: how the truss inside the legs is drawn
+
+    def lattice_open(self, x, cx, half, i, first):
+        """True where the truss lets the background show through (never the leg edges)."""
+        d = abs(x - cx)
+        if half < 1 or d >= half or self.LATTICE in ("none", "tone"):
+            return False
+        if self.LATTICE == "checker":
+            return (x + i) % 2 == 1
+        ph = 4  # X braces in panels of 4 rows: a girder row, then two diagonals crossing
+        j = (i - first) % ph
+        if j == 0:
+            return False
+        t = j / ph
+        left, right = cx - half, cx + half
+        on = {round(left + t * 2 * half), round(right - t * 2 * half)}
+        return x not in on
+
     def tokyo_tower(self, c: Canvas, cx, base):
         red, white = (214, 74, 44), (236, 232, 226)
         core, deck = (150, 52, 40), (196, 200, 206)
         rows = self.TOKYO_TOWER
         top = base - len(rows)
+        first_r = next(i for i, (_, p) in enumerate(rows) if p == "R")
         for i, (w, paint) in enumerate(rows):
             y, half = top + i, w // 2
             last = i == len(rows) - 1
@@ -295,9 +314,12 @@ class Lookout:
                 d = abs(x - cx)
                 if paint == "O" and d < half - 1:
                     continue  # open between the legs
+                if paint == "R" and self.lattice_open(x, cx, half, i, first_r):
+                    continue  # see-through truss
                 col = white if paint in "wD" else red
                 if paint == "R" and d < half:
-                    col = core
+                    # "tone": the dark core with a checker of the lit red over it, a truss
+                    col = red if (self.LATTICE == "tone" and (x + i) % 2 == 0) else core
                 if paint == "D" and i == rows.index((7, "D")) + 1 and d < half:
                     c.px(x, y, deck, kind=WINDOW, rand=0.5, ecol=WARM)
                     continue
