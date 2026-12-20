@@ -196,44 +196,55 @@ class Lookout:
         c.t = SOLID
 
     def skyline(self, c: Canvas):
-        """The far city on the horizon: a low band of blocks with a few mid-rises, all in
-        the lavender of the distance. Nothing tall: the hills and Fuji stay the outline."""
+        """The far city, after the concept painting: a dense band of low blocks with
+        rooftop clutter standing over the ridge's foot, darker than the ridge, and a few
+        mid-rises. The near city's first row hides its lower part."""
         rng = self.rng(1)
         w, base = self.w, self.horizon + 1
-        cols = [(118, 110, 160), (110, 104, 152), (126, 116, 168), (104, 98, 146)]
-        c.z, c.t = 0.78, SOLID  # in front of the ridges, behind the city
-        flat = norm((0, -0.3, 0.9))
-        x = 0
-        while x < w:  # low far fabric, 1-4 px over the ridge foot
-            bw = int(rng.integers(3, 9))
-            top = base - int(rng.integers(2, 5))
-            c.rect(x, top, x + bw, base + 6, cols[rng.integers(len(cols))], normal=flat)
-            if rng.random() < 0.3:  # a lit window or two
-                c.px(x + int(rng.integers(0, bw)), top + 1, (90, 84, 120), kind=WINDOW, rand=rng.random(), ecol=WARM)
-            x += bw
+        cols = [(96, 90, 140), (90, 86, 132), (102, 96, 148), (86, 82, 128)]
+        c.z, c.t = 0.78, SOLID  # in front of the ridges, behind the city and the tower
+        tower = round(self.w * 0.475)
         fuji = (self.w * 0.81 - self.screen * 0.3, self.w * 0.81 + self.screen * 0.3)
-        for i in range(self.screens):
-            for _ in range(int(rng.integers(3, 6))):
+        x = 0
+        while x < w:  # the band: tops 5-8 px over the horizon
+            bw = int(rng.integers(3, 9))
+            col = cols[rng.integers(len(cols))]
+            self.far_block(c, x, base, bw, int(rng.integers(5, 9)), col, rng)
+            x += bw + (1 if rng.random() < 0.15 else 0)
+        for i in range(self.screens):  # a few mid-rises per screen
+            for _ in range(int(rng.integers(2, 5))):
                 mx = int((i + rng.uniform(0.05, 0.95)) * self.screen)
-                tall = 6 if fuji[0] < mx < fuji[1] else 9  # under the ridge, now and then just over
-                self.midrise(c, mx, base, int(rng.integers(5, 10)), int(rng.integers(5, tall)),
-                             cols[rng.integers(len(cols))], rng)
+                bw = int(rng.integers(5, 11))
+                if abs(mx + bw / 2 - tower) < bw / 2 + 8:
+                    continue  # leave the tower its sky
+                tall = 9 if fuji[0] < mx < fuji[1] else 17  # Fuji's skirts stay clear
+                self.far_block(c, mx, base, bw, int(rng.integers(8, tall)), cols[rng.integers(len(cols))], rng)
 
-    def midrise(self, c: Canvas, x, base, bw, bh, col, rng):
-        """A far mid-rise block: flat face, a darker side, rows of tiny windows, maybe a
-        water tank or an antenna on the roof."""
+    def far_block(self, c: Canvas, x, base, bw, bh, col, rng):
+        """A far building: flat face, a darker right side, a few lit windows, and now and
+        then rooftop clutter (an antenna, a water tank, a crane)."""
         top = base - bh
-        c.rect(x, top, x + bw, base + 4, col, normal=norm((0, -0.3, 0.9)))
-        c.rect(x + bw - 1, top, x + bw, base + 4, scale(col, 0.86), normal=norm((0, -0.3, 0.9)))
+        face = norm((0, -0.3, 0.9))
+        c.rect(x, top, x + bw, base + 4, col, normal=face)
+        if bw >= 4:
+            c.rect(x + bw - 1, top, x + bw, base + 4, scale(col, 0.88), normal=face)
         for wy in range(top + 2, base, 2):
             for wx in range(x + 1, x + bw - 1, 2):
-                if rng.random() < 0.35:
-                    c.px(wx, wy, scale(col, 0.8), kind=WINDOW, rand=rng.random(), ecol=WARM)
+                if rng.random() < 0.18:
+                    c.px(wx, wy, scale(col, 0.85), kind=WINDOW, rand=rng.random(), ecol=WARM)
+        dark = scale(col, 0.8)
         roof = rng.random()
-        if roof < 0.3:
-            c.rect(x + 1, top - 2, x + 3, top, scale(col, 0.9))
-        elif roof < 0.5:
-            c.rect(x + bw // 2, top - 3, x + bw // 2 + 1, top, scale(col, 0.85))
+        if roof < 0.15:  # antenna
+            c.rect(x + int(rng.integers(0, bw)), top - 2, x + 1 + int(rng.integers(0, bw)), top, dark)
+        elif roof < 0.3 and bw >= 4:  # water tank
+            tx = x + int(rng.integers(0, bw - 2))
+            c.rect(tx, top - 2, tx + 2, top, dark)
+        elif roof < 0.35 and bw >= 5:  # crane: a mast and a jib
+            mx = x + int(rng.integers(1, bw - 1))
+            jib = 1 if rng.random() < 0.5 else -1
+            c.rect(mx, top - 4, mx + 1, top, dark)
+            c.rect(min(mx, mx + 4 * jib), top - 4, max(mx, mx + 4 * jib) + 1, top - 3, dark)  # jib to one side
+            c.px(mx - jib, top - 4, dark)  # counterweight
 
     LANDMARK = "tokyo-tower"  # or "skytree"
 
