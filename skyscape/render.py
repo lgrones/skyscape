@@ -60,15 +60,17 @@ def checker(shape, x0=0):
     return np.tile(CHECK, (h // 2 + 1, w // 2 + 2))[:h, x0 % 2 : x0 % 2 + w]
 
 
-def steps(v, n, shape=None):
-    """Quantise 0..1 into n steps with a checkerboard between neighbouring steps."""
+def steps(v, n, shape=None, strip=1 / 3):
+    """Quantise 0..1 into n flat steps. Only a thin strip where two steps meet is
+    checkered (`strip`, as a share of a step), so gradients read as bands, not grain."""
     shape = shape or v.shape[:2]
     t = checker(shape)
     if v.ndim == 3:
         t = t[..., None]
     q = np.clip(v, 0, 1) * n
     base = np.floor(q)
-    return np.clip(base + (q - base > t), 0, n) / n
+    frac = np.clip((q - base - 0.5) / strip + 0.5, 0, 1)
+    return np.clip(base + (frac > t), 0, n) / n
 
 
 @dataclass
