@@ -74,11 +74,12 @@ class Lookout:
     def rng(self, salt: int):
         return np.random.default_rng([self.seed, salt])
 
-    def rail_y(self, x):
-        return self.rail_top + 3.2 * math.sin(2 * math.pi * x / (self.screen * 1.7) + 0.9)
-
     def path_y(self, x):
-        return self.rail_y(x) + 21
+        return self.rail_top + 21 + 3.2 * math.sin(2 * math.pi * x / (self.screen * 1.7) + 0.9)
+
+    def rail_y(self, x):
+        """Top of the railing: about hip height next to the bench and vending machine."""
+        return self.path_y(x) - 11
 
     def row_base(self, r):
         return round(lerp(self.horizon + 2, self.h * 0.86, (r / (self.rows - 1)) ** 1.15))
@@ -398,34 +399,39 @@ class Lookout:
         rng = self.rng(4)
         self.path(c, rng)
         self.railing(c, rng)
-        poles, lamps, props = [], [], []
+        # utility poles evenly spaced along the whole panorama
+        spacing = self.screen * 0.8
+        offset = self.rng(99).uniform(0.12, 0.4) * self.screen
+        poles = [int(offset + k * spacing) for k in range(int((self.w - offset) // spacing) + 1)]
+        taken = list(poles)
+        lamps, props = [], []
         for i in range(self.screens):
             r = self.rng(100 + i)
             x0 = i * self.screen
-            pole = x0 + self.screen * (r.uniform(0.1, 0.3) if i % 2 == 0 else r.uniform(0.6, 0.8))
-            lamp = x0 + self.screen * r.choice([0.3, 0.55, 0.78])
-            if abs(lamp - pole) < 30:
-                lamp = x0 + self.screen * 0.45
-            poles.append(int(pole))
-            lamps.append(int(lamp))
-            spots = [f for f in (0.25, 0.4, 0.62, 0.72) if abs(x0 + self.screen * f - lamp) > 18 and abs(x0 + self.screen * f - pole) > 14]
-            kinds = list(r.permutation(["bench", "vending", "bin"]))[: int(r.integers(1, 3))]
-            for kind, f in zip(kinds, r.permutation(spots)):
-                props.append((kind, int(x0 + self.screen * f)))
-            self.canopy(c, r, x0, right=i % 2 == 0)
+            free = [x0 + self.screen * f for f in np.arange(0.08, 0.93, 0.05)]
+            free = [x for x in free if min((abs(x - t) for t in taken), default=99) > 22]
+            if free:
+                lamp = int(r.choice(free))
+                lamps.append(lamp)
+                taken.append(lamp)
+            for kind in list(r.permutation(["bench", "vending", "bin"]))[: int(r.integers(1, 3))]:
+                free = [x for x in free if min((abs(x - t) for t in taken), default=99) > 16]
+                if free:
+                    x = int(r.choice(free))
+                    props.append((kind, x))
+                    taken.append(x)
         for kind, x in props:
             {"bench": self.bench, "vending": self.vending, "bin": self.bin}[kind](c, x, rng)
         for x in lamps:
             self.lamp(c, x)
         anchors = [self.utility_pole(c, x) for x in poles]
         self.wires(c, anchors)
+        # framing trees: one rising at the right edge, and at the left end of a wide panorama
+        self._tree_spans = []
+        self.tree(c, self.rng(200), self.w - self.screen * 0.06, -1, 1.0)
+        if self.screens > 1:
+            self.tree(c, self.rng(201), self.screen * 0.04, 1, 0.8)
         self.dapple(c, rng)
-        c.t, c.z = FOLIAGE, 0.03
-        for corner in (0, self.w):
-            for _ in range(5):
-                c.blob(corner + rng.uniform(-14, 14), rng.uniform(self.h * 0.88, self.h * 1.0), rng.uniform(6, 12),
-                       rng.uniform(4, 8), DARK_LEAVES[rng.integers(3)], rng, ragged=0.8)
-        c.t = SOLID
 
     def path(self, c: Canvas, rng):
         """Paved path: curb, slab rows getting bigger toward us, grass at the edges."""
@@ -480,24 +486,23 @@ class Lookout:
         rail = (78, 68, 66)
         for x in range(self.w):
             y = int(round(self.rail_y(x)))
-            c.rect(x, y - 2, x + 1, y - 1, rail, normal=UP)
-            c.rect(x, y - 1, x + 1, y + 1, rail, occ=0.8)
-            c.rect(x, y + 8, x + 1, y + 9, rail, occ=0.85)
-        for px_ in range(int(rng.integers(4, 20)), self.w, 34):
+            c.rect(x, y - 1, x + 1, y, rail, normal=UP)
+            c.rect(x, y, x + 1, y + 1, rail, occ=0.8)
+            c.rect(x, y + 5, x + 1, y + 6, rail, occ=0.85)
+        for px_ in range(int(rng.integers(2, 12)), self.w, 17):
             y = int(round(self.rail_y(px_)))
             bottom = int(round(self.path_y(px_))) + 1
-            c.rect(px_, y, px_ + 2, bottom, rail)
-            c.rect(px_ + 1, y, px_ + 2, bottom, rail, normal=side_normal(True))
+            c.rect(px_, y, px_ + 1, bottom, rail)
 
     def lamp(self, c: Canvas, lx):
-        h = self.h
         pole = (58, 60, 66)
-        head = int(h * 0.6)
+        base = int(round(self.path_y(lx))) + 3
+        head = base - 34
         c.z, c.t = 0.05, SOLID
-        c.rect(lx, head, lx + 1, int(self.path_y(lx)) + 3, pole)
+        c.rect(lx, head, lx + 1, base, pole)
         c.rect(lx - 2, head - 2, lx + 3, head, pole, normal=UP)
         c.rect(lx - 1, head, lx + 2, head + 1, (210, 200, 170), kind=LAMP, rand=0.0, ecol=(255, 214, 150))
-        c.lights.append((lx + 0.5, head + 1, (255, 200, 130), h * 0.32))
+        c.lights.append((lx + 0.5, head + 1, (255, 200, 130), self.h * 0.26))
 
     def bench(self, c: Canvas, x, rng):
         base = int(round(self.path_y(x))) + 8
@@ -566,38 +571,72 @@ class Lookout:
                     c.curve((ax, ay), (self.w + 2, ay + 22 + j * 9 + (j % 2) * 5), 8 + j * 3, wire)
         c.t = SOLID
 
-    def canopy(self, c: Canvas, rng, x0, right=True):
-        """Dark overhanging branches framing one top corner of a screen."""
-        w, h, s = self.w, self.h, self.screen
-        leaves = season_leaves(self.month)
-        crown = DARK_LEAVES if leaves is None else DARK_LEAVES + [scale(leaves[0], 0.6)]
-        c.t, c.z = FOLIAGE, 0.02
-        lo, hi = (x0 + s * 0.6, x0 + s + 10) if right else (x0 - 10, x0 + s * 0.4)
-        for _ in range(int(s / 9)):
-            cx = rng.uniform(lo, hi)
-            reach = (cx - lo) / (hi - lo) if right else (hi - cx) / (hi - lo)
-            cy = rng.uniform(-8, h * 0.18) * (0.3 + 0.7 * reach)
-            c.blob(cx, cy, rng.uniform(5, 13), rng.uniform(4, 9), crown[rng.integers(len(crown))], rng, ragged=0.9)
-        far_lo, far_hi = (x0 - 8, x0 + s * 0.12) if right else (x0 + s * 0.88, x0 + s + 8)
-        for _ in range(int(s / 30)):
-            c.blob(rng.uniform(far_lo, far_hi), rng.uniform(-6, h * 0.06), rng.uniform(4, 9), rng.uniform(3, 6),
-                   crown[rng.integers(len(crown))], rng, ragged=0.9)
+    def tree(self, c: Canvas, rng, root, side, size):
+        """A tree in the very front: the trunk rises out of the bottom of the frame and
+        leaves through the top; a few limbs reach `side` (-1 = left) and carry the
+        foliage, so leaves only appear where the tree actually reaches."""
+        h, sc = self.h, self.screen
+        bark = (62, 48, 42)
+        cols = season_leaves(self.month)
+        if cols is None:
+            crown = DARK_LEAVES  # winter: an evergreen
+        else:
+            f = 0.9 if self.month in (3, 4) else 0.75 if self.month in (10, 11) else 0.62
+            crown = [scale(v, f) for v in cols]
+        c.t, c.z = SOLID, 0.01
+        lean = side * sc * 0.02 * size
+        trunk = []
+        for y in range(h + 2, -3, -1):
+            t = (h + 2 - y) / (h + 5)
+            x = root + lean * t
+            half = (4.2 - 1.6 * t) * size
+            trunk.append((x, y))
+            c.rect(x - half, y, x, y + 1, bark, normal=side_normal(False))
+            c.rect(x, y, x + half, y + 1, bark, normal=side_normal(True))
+            if (y * 7) % 5 == 0:
+                c.px(x - half * 0.3, y, scale(bark, 0.75))
+        def at_height(frac):
+            return trunk[min(len(trunk) - 1, int(frac * (len(trunk) - 1)))]
+        # limbs: (start height on trunk, angle above horizontal, length)
+        limbs = [(0.62, rng.uniform(5, 18), sc * 0.3 * size), (0.8, rng.uniform(15, 30), sc * 0.26 * size),
+                 (0.93, rng.uniform(-5, 8), sc * 0.22 * size)]
+        c.t = FOLIAGE
+        spans = []
+        for frac, ang, length in limbs:
+            x0, y0 = at_height(frac)
+            a = math.radians(ang)
+            pts = []
+            for i in range(13):
+                t = i / 12
+                droop = t * t * length * 0.18  # limbs sag toward the tips
+                pts.append((x0 + side * math.cos(a) * length * t, y0 - math.sin(a) * length * t + droop))
+            c.t = SOLID
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+                c.line([(ax, ay), (bx, by)], bark, width=2 if ay < h * 0.5 else 1)
+            c.t = FOLIAGE
+            for i, (px_, py) in enumerate(pts[3:], start=3):
+                t = i / 12
+                r = (11 - 6 * t) * size
+                for _ in range(3):
+                    c.blob(px_ + rng.uniform(-r, r) * 0.7, py + rng.uniform(-r, r * 0.4), r * rng.uniform(0.7, 1.1),
+                           r * rng.uniform(0.5, 0.75), crown[rng.integers(len(crown))], rng, ragged=0.9)
+            spans += [p[0] for p in pts]
+        # mass around the trunk where it leaves the frame
+        tx, _ = trunk[-1]
+        for _ in range(10):
+            c.blob(tx + rng.uniform(-14, 14) * size, rng.uniform(-6, h * 0.14), rng.uniform(8, 14) * size,
+                   rng.uniform(5, 9) * size, crown[rng.integers(len(crown))], rng, ragged=0.9)
         c.t = SOLID
-        branch = (44, 36, 34)
-        edge = x0 + s + 2 if right else x0 - 2
-        d = -1 if right else 1
-        c.line([(edge, int(h * 0.02)), (edge + d * s * 0.18, int(h * 0.09)), (edge + d * s * 0.3, int(h * 0.07))], branch, width=2)
-        c.line([(edge + d * s * 0.18, int(h * 0.09)), (edge + d * s * 0.24, int(h * 0.16))], branch)
-        self._canopy_spans = getattr(self, "_canopy_spans", []) + [(lo, hi)]
+        self._tree_spans.append((min(spans) - 6, max(spans) + 6))
 
     def dapple(self, c: Canvas, rng):
         h, w = self.h, self.w
         yy, xx = np.mgrid[0:h, 0:w]
         shade = np.zeros((h, w), bool)
-        for lo, hi in getattr(self, "_canopy_spans", []):
-            for _ in range(int((hi - lo) / 6)):
-                cx, cy = rng.uniform(lo, hi), rng.uniform(self.rail_top - 6, h)
+        for lo, hi in self._tree_spans:
+            for _ in range(int((hi - lo) / 5)):
+                cx, cy = rng.uniform(lo, hi), rng.uniform(self.rail_top + 6, h)
                 rx, ry = rng.uniform(4, 12), rng.uniform(1.5, 3.5)
                 shade |= ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2 <= 1
-        shade &= ~(rng.random((h, w)) < 0.06) & (yy >= self.rail_top - 3)
+        shade &= ~(rng.random((h, w)) < 0.06) & (yy >= self.rail_top + 4)
         c.sun[shade] = 0
