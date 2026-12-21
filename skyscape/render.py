@@ -611,6 +611,35 @@ def air_light(lit, c: Canvas, L: Light, lamps):
     return mix(lit, band[c.air_x], (air * (1 - 0.7 * lamps))[..., None])
 
 
+def snow_on(c: Canvas, weather: Weather) -> np.ndarray:
+    """Where snow lies: on everything that faces up."""
+    solid = (c.tag != SKY) & (c.tag != CLOUD)
+    return (c.nrm[..., 1] < -0.45) & solid & bool(weather.snow_depth > 0.005 or weather.snow)
+
+
+def snow_light(L: Light) -> np.ndarray:
+    """How much brighter snow is than its light alone would make it, per colour: it throws back
+    the little there is, so it stays the brightest ground at night and in a snowfall. In full
+    sun next to nothing is added. At night it's also paler than the blue light on it, and under
+    clouds it takes on their glow over the city."""
+    s = L.s
+    sky = float(lum(L.sky_light))
+    level = sky + 0.45 * L.sun_vis * float(lum(L.sun_col))
+    if s.moon.elevation > 0 and s.sun.elevation < -4:
+        level += 0.13 * s.moon.fraction * (1 - 0.8 * s.cloudiness)
+    gain = float(np.clip((0.85 / max(level, 1e-3)) ** 0.5, 1, 2.3))
+    clouds = L.haze_col.mean(0)
+    clouds = clouds / max(1e-3, float(lum(clouds))) * sky
+    pale = mix(L.sky_light, np.full(3, sky, np.float32), 0.5)
+    seen = mix(L.sky_light, mix(pale, clouds, 0.5 * s.cloudiness), s.darkness)
+    return (gain * seen / np.maximum(L.sky_light, 1e-3)).astype(np.float32)
+
+
+def puddles_out(weather: Weather) -> bool:
+    """Puddles stand in rain and when snow melts; in the cold they lie under the snow."""
+    return bool(weather.rain or (weather.snow_depth > 0.02 and weather.temperature > 0.5))
+
+
 def shade(c: Canvas, L: Light):
     """Light every non-sky pixel of a canvas. Returns (lit, emit, on, alt): `alt` is
     what each light-emitting pixel looks like with its light toggled, for the live
@@ -645,8 +674,8 @@ def shade(c: Canvas, L: Light):
     lit = c.alb * shadecol
 
     if weather.snow_depth > 0.005 or weather.snow:  # snow on anything facing up
-        up = (n[..., 1] < -0.45) & solid
-        lit[up] = mix(lit[up], np.array([0.95, 0.96, 1.0], np.float32) * shadecol[up], 0.85)
+        up = snow_on(c, weather)
+        lit[up] = mix(lit[up], np.array([0.95, 0.96, 1.0], np.float32) * shadecol[up] * snow_light(L), 0.85)
     elif weather.temperature < 0 and s.hour < 11 and s.cloudiness < 0.5:  # hoarfrost on a clear morning
         up = (n[..., 1] < -0.45) & solid
         k = 0.45 * min(1.0, -weather.temperature / 4)
@@ -661,12 +690,12 @@ def shade(c: Canvas, L: Light):
         glint = (c.tag == GLASS) & (c.erand < 0.5)
         lit[glint] = mix(lit[glint], L.sun_col, 0.8 * L.sun_vis)
 
-    # water mirrors the sky above the horizon; puddles only exist when it rains
+    # water mirrors the sky above the horizon; puddles only exist in the wet
     hz = L.horizon
     mirror_rows = np.clip(2 * hz - np.arange(c.h) * 1.0 - hz * 0.15, 0, hz - 1).astype(int)
     reflect = L.sky[mirror_rows][:, : c.w]
     water = c.tag == WATER
-    if weather.rain or weather.snow_depth > 0.02:
+    if puddles_out(weather):
         water = water | c.puddle
     if water.any():
         ripple = (np.arange(c.w)[None, :] + np.arange(c.h)[:, None] * 3) % 7 == 0
@@ -825,6 +854,8 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         amount = glow.max(-1)
         hue = glow / np.maximum(amount, 1e-4)[..., None]
         bloom = steps(np.clip(amount * s.darkness - 0.05, 0, 1), 6)[..., None] * hue
+        # white ground catches more of it: warm snow under a lit window
+        bloom = np.where(snow_on(c, weather)[..., None], np.clip(bloom * 1.7, 0, 1), bloom)
         out = 1 - (1 - out) * (1 - bloom)
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)
@@ -839,7 +870,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     if weather.temperature <= -2 and weather.snow_depth > 0.005:  # icicles under the near eaves
         # pale blue ice with a darker tip, so it reads against a snowy wall; longer the
         # nearer the house
-        ice = np.clip(L.sky_light * 1.5 + L.sun_col * L.sun_vis * 0.35, 0, 1) * np.array([0.82, 0.93, 1.08], np.float32)
+        ice = np.clip(L.sky_light * 1.5 * snow_light(L) + L.sun_col * L.sun_vis * 0.35, 0, 1) * np.array([0.82, 0.93, 1.08], np.float32)
         tip = ice * 0.72
         irng = np.random.default_rng(seed + 7)
         for x0, x1, y, size, z in scene.eaves:
