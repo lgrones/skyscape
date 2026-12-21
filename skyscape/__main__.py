@@ -80,7 +80,15 @@ SCENES = [
     ("christmas", "12-24T21:00", "clear"),  # the tower and houses in Christmas lights
     ("pink-ribbon", "10-01T21:00", "clear"),  # the tower lit pink
     ("summer-night", "08-20T22:00", "clear"),  # the tower's white summer light, fireflies off by then
+    ("fox-girl", "10-25T15:30", "fair"),  # the fox girl and her fox walk by, over and over
+    ("fox-girl-night", "10-25T21:30", "clear"),  # with lantern and foxfire
+    ("cat", "10-25T15:30", "fair"),  # the calico comes, sits on the railing and leaves
+    ("cat-night", "10-25T21:30", "clear"),  # the black one
+    ("cat-and-fox-girl", "10-25T21:30", "clear"),  # both: the cat watches them pass
 ]
+
+# debug scenes that call a passer-by right away; otherwise they come every few hours
+VISITS = {"fox-girl": "girl", "fox-girl-night": "girl", "cat": "cat", "cat-night": "cat", "cat-and-fox-girl": "both"}
 
 
 def parse_when(text: str | None) -> datetime:
@@ -123,6 +131,7 @@ def panorama(args, layout):
         layers = render_layers(when, lat, lon, weather, width, height)
         flat = composite(layers)
         precip(flat, sky_state(when, lat, lon, weather), when, 11)
+    layers.params["visit"] = VISITS.get(scene, "")
     return to_image(np.clip(flat, 0, 1), scale()), layers
 
 

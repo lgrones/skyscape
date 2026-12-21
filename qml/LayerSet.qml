@@ -6,6 +6,7 @@ Item {
 
     property string dir: ""
     readonly property bool ready: dir !== "" && [base, clouds, leaves, fx, alt, train].every(i => i.status === Image.Ready)
+        && (figures.status === Image.Ready || figures.status === Image.Error)  // a render without passers-by has none
 
     property alias base: base
     property alias clouds: clouds
@@ -13,6 +14,7 @@ Item {
     property alias fx: fx
     property alias alt: alt
     property alias train: train
+    property alias figures: figures
 
     component Layer: Image {
         visible: false
@@ -28,4 +30,5 @@ Item {
     Layer { id: fx; source: set.dir ? `file://${set.dir}/fx.png` : "" }
     Layer { id: alt; source: set.dir ? `file://${set.dir}/alt.png` : "" }
     Layer { id: train; source: set.dir ? `file://${set.dir}/train.png` : "" }
+    Layer { id: figures; source: set.dir ? `file://${set.dir}/figures.png` : "" }
 }

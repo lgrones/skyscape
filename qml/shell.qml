@@ -38,6 +38,12 @@ ShellRoot {
         onTriggered: root.now = Date.now() / 1000
     }
 
+    Visitors {
+        id: visitors
+        manifest: root.manifest
+        now: root.now
+    }
+
     Variants {
         model: Quickshell.screens.filter(s => root.manifest?.monitors?.[s.name] !== undefined)
 
@@ -146,12 +152,22 @@ ShellRoot {
                     readonly property var issP: root.manifest?.iss ?? []
                     property vector4d issA: issP.length === 8 ? Qt.vector4d(issP[0], issP[1], issP[2], issP[3]) : Qt.vector4d(0, -1, 0, 0)
                     property vector4d issB: issP.length === 8 ? Qt.vector4d(issP[4], issP[5], issP[6], issP[7]) : Qt.vector4d(0, 0, 0, 0)
+                    property var figures: win.front.figures
+                    property point sheetSize: Qt.point(root.manifest?.sheet_width ?? 1, root.manifest?.sheet_height ?? 1)
+                    property point cellSize: Qt.point(root.manifest?.figures?.cell?.[0] ?? 1, root.manifest?.figures?.cell?.[1] ?? 1)
+                    property vector4d girl: visitors.girl
+                    property vector4d fox: visitors.fox
+                    property vector4d cat: visitors.cat
+                    property point lantern: visitors.lantern
+                    property vector4d fires: visitors.fires
                     property vector4d trunks: {
                         const t = (root.manifest?.trunks ?? []).concat([-1000, -1000, -1000, -1000]);
                         return Qt.vector4d(t[0], t[1], t[2], t[3]);
                     }
 
-                    fragmentShader: Qt.resolvedUrl("skyscape.frag.qsb")
+                    // Qt caches the compiled shader by URL for as long as the process lives, also
+                    // across config reloads: raise v with every recompile, or the old one stays
+                    fragmentShader: Qt.resolvedUrl("skyscape.frag.qsb?v=2")
                 }
             }
         }

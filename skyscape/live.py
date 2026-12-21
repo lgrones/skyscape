@@ -37,6 +37,8 @@ def write(layers: Layers, layout: Layout, scale: int) -> None:
     _png(layers.fx, folder / "fx.png", "RGBA")
     _png(layers.alt, folder / "alt.png", "RGB")
     _png(layers.train, folder / "train.png", "RGBA")
+    sheet = layers.figures if layers.figures is not None else np.zeros((1, 1, 4), np.float32)
+    _png(sheet, folder / "figures.png", "RGBA")
     h, w = layers.base.shape[:2]
     manifest = {
         "dir": str(folder),
@@ -49,6 +51,8 @@ def write(layers: Layers, layout: Layout, scale: int) -> None:
         "rendered_at": time.time(),
         "train_width": layers.train.shape[1],
         "train_height": layers.train.shape[0],
+        "sheet_width": sheet.shape[1],
+        "sheet_height": sheet.shape[0],
     }
     tmp = MANIFEST.with_suffix(".tmp")
     tmp.write_text(json.dumps(manifest))

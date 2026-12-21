@@ -16,6 +16,7 @@ from PIL import Image, ImageFilter
 
 from . import astro
 from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, WIRE, Canvas
+from . import figures
 from .scene import Lookout, fireworks, meteor_shower
 from .weather import Weather
 
@@ -708,6 +709,7 @@ class Layers:
     alt: np.ndarray  # (h, w, 3) light-emitting pixels with their light toggled
     train: np.ndarray  # (th, tw, 4) the train sprite, run along the viaduct live
     params: dict
+    figures: np.ndarray | None = None  # sprite sheet of the passers-by (figures.sheet)
 
 
 RIM_NEAR = (0.03, 0.31)  # depths that get the rim: the front houses, trees and props
@@ -888,7 +890,14 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     # live layer draws the clouds onto that and puts the glow back on top, or a cloud
     # drifting behind the tower would hide its halo
     alt = np.where(sky_px[..., None], no_glow, alt)
-    return Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), train, params)
+    result = Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), train, params, figures.sheet(L))
+    rail = int(round(scene.rail_y(0))) - 1
+    params["figures"] = {
+        "cell": list(figures.CELL), "anchor": list(figures.ANCHOR), "rail": rail, "path": int(scene.path_y(0)) + 5,
+        "spots": figures.cat_spots(composite(result), np.isclose(c.depth[rail + 1], RIM_SKIP[1]), rail, screen,
+                                   "black" if s.darkness > 0.5 else "calico"),
+    }
+    return result
 
 
 TRAIN_PERIOD = 240.0  # seconds between trains; divides an hour so the live clock can wrap

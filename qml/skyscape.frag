@@ -41,6 +41,13 @@ layout(std140, binding = 0) uniform buf {
     vec2 koiB;         // and 3
     vec4 issA;         // ISS pass: start and end (s after the render), first point x, y
     vec4 issB;         // its middle and last points x, y
+    vec2 sheetSize;    // figures.png
+    vec2 cellSize;     // one figure in it
+    vec4 girl;         // passers-by: top left of the cell in the panorama, column and row in the sheet
+    vec4 fox;
+    vec4 cat;
+    vec2 lantern;      // centre of the girl's lantern, -1000 when unlit
+    vec4 fires;        // two foxfires, x y x y, -1000 when there are none
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -49,6 +56,7 @@ layout(binding = 3) uniform sampler2D leaves;
 layout(binding = 4) uniform sampler2D fx;
 layout(binding = 5) uniform sampler2D alt;
 layout(binding = 6) uniform sampler2D train;
+layout(binding = 7) uniform sampler2D figures;
 
 vec4 texel(sampler2D t, vec2 size, vec2 p) {
     return texture(t, (floor(p) + 0.5) / size);
@@ -330,6 +338,35 @@ vec4 issAt(vec2 p) {
     return vec4(0.0);
 }
 
+// the passers-by, see Visitors.qml
+vec4 figureAt(vec2 p, vec4 who) {
+    vec2 d = p - who.xy;
+    if (d.x < 0.0 || d.y < 0.0 || d.x >= cellSize.x || d.y >= cellSize.y) return vec4(0.0);
+    return texel(figures, sheetSize, d + who.zw * cellSize);
+}
+
+// a soft light in stepped rings, checkered only where two rings meet (as steps() in render.py)
+float ringGlow(vec2 p, vec2 c, float radius, float n) {
+    float q = pow(clamp(1.0 - length(p - c) / radius, 0.0, 1.0), 1.5) * n;
+    float b = floor(q);
+    float edge = clamp((q - b - 0.5) * 3.0 + 0.5, 0.0, 1.0);
+    float chk = mod(p.x + p.y, 2.0) < 0.5 ? 0.3 : 0.7;
+    return (b + step(chk, edge)) / n;
+}
+
+vec3 screen(vec3 a, vec3 b) { return 1.0 - (1.0 - a) * (1.0 - b); }
+
+// a small blue flame, 3 x 5 px, its tip licking left and right
+vec4 foxfireAt(vec2 p, vec2 c, float seed) {
+    vec2 d = p - c;
+    if (abs(d.x) > 1.0 || abs(d.y) > 2.0) return vec4(0.0);
+    float f = mod(floor(time * 6.0) + seed, 3.0);
+    vec4 blue = vec4(0.45, 0.75, 1.0, 1.0);
+    if (d.y == -2.0) return d.x == (f < 0.5 ? 0.0 : (f < 1.5 ? 1.0 : -1.0)) ? blue : vec4(0.0);
+    if (d.y == -1.0 || d.y == 2.0) return d.x == 0.0 ? blue : vec4(0.0);
+    return d.x == 0.0 ? vec4(0.92, 0.98, 1.0, 1.0) : blue;
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -460,6 +497,27 @@ void main() {
     }
     vec4 ff = firefliesAt(p);  // fireflies
     col = mix(col, ff.rgb, ff.a);
+
+    // passers-by on the path and the cat on the railing; petals, rain and snow fall in front
+    if (lantern.x > -500.0) {
+        float r = 26.0 + step(0.8, hash(vec2(floor(time * 7.0), 4.0)));  // the candle flickers
+        col = screen(col, vec3(1.0, 0.62, 0.32) * 0.5 * ringGlow(p, lantern, r, 5.0));
+    }
+    vec4 fg = figureAt(p, cat);
+    col = mix(col, fg.rgb, fg.a);
+    fg = figureAt(p, fox);
+    col = mix(col, fg.rgb, fg.a);
+    fg = figureAt(p, girl);
+    col = mix(col, fg.rgb, fg.a);
+    if (fires.x > -500.0) {
+        col = screen(col, vec3(0.25, 0.5, 0.75) * 0.55 * ringGlow(p, fires.xy, 11.0, 4.0));
+        col = screen(col, vec3(0.25, 0.5, 0.75) * 0.55 * ringGlow(p, fires.zw, 11.0, 4.0));
+        vec4 fi = foxfireAt(p, fires.xy, 0.0);
+        col = mix(col, fi.rgb, fi.a);
+        fi = foxfireAt(p, fires.zw, 2.0);
+        col = mix(col, fi.rgb, fi.a);
+    }
+
     vec4 fl = fallingAt(p);  // petals and leaves on the wind, nearest of all
     col = mix(col, fl.rgb, fl.a);
 
