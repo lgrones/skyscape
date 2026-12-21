@@ -23,6 +23,9 @@ DEPTH = 0.32  # just beyond render.RIM_NEAR: the art has its own rim light, a se
 # was matched in. It is bluer than this, (0.557, 0.62, 0.69); taking all of that out would
 # turn the cream walls orange on a sunny day
 GAIN = (0.585, 0.62, 0.655)
+# the path is raised and the houses stand on lower ground behind it: rows the art moves down,
+# the last of them hidden by the path's edge. From 6 on the railing cuts the upstairs windows
+DROP = 4
 GROUND_FLOOR = 158  # first row below the band between the floors
 GROUND_SHADE = 0.86  # a little darker down there, so the fox girl's white sleeves and tail stand out
 GLOW = 0.82  # the bloom brightens lit windows again; at full strength their detail washes out
@@ -75,13 +78,15 @@ MOVED_UP = tuple(f"house-{n}" for n in range(14, 19))
 KONBINI = (790, 790 + STORE_WIDTH)
 
 
-def _moved(b: dict, dx: int) -> dict:
+def _moved(b: dict, dx: int, dy: int) -> dict:
     def shift(layer):
-        return {name: [[x + dx, y, w, h] for x, y, w, h in rects] for name, rects in layer.items()}
+        return {name: [[x + dx, y + dy, w, h] for x, y, w, h in rects] for name, rects in layer.items()}
 
     return b | {
         "wallX": [x + dx for x in b["wallX"]],
         "ridgeX": [x + dx for x in b["ridgeX"]],
+        "ridgeY": b["ridgeY"] + dy,
+        "eaveY": b["eaveY"] + dy,
         "layers": {name: shift(layer) for name, layer in b["layers"].items()},
         "windows": [shift(w) for w in b["windows"]],
     }
@@ -91,7 +96,7 @@ def _moved(b: dict, dx: int) -> dict:
 def houses() -> list[dict]:
     """The buildings to draw. Not the store: the notes to the art took the konbini for a
     shuttered shop, but it is open day and night (scene.konbini_shop)."""
-    return [_moved(b, -STORE_WIDTH) if b["id"] in MOVED_UP else b
+    return [_moved(b, -STORE_WIDTH if b["id"] in MOVED_UP else 0, DROP)
             for b in data()["buildings"] if b["id"] != "store"]
 
 
@@ -146,5 +151,6 @@ def draw(c: Canvas, rng, christmas=False, laundry=0.0, laundry_canvas: Canvas | 
                             _paint(c, {name: [r]}, SIGN, ((r[0] * 37) % 45) / 100)
             else:
                 _paint(c, layers.get(layer, {}), LAMP if layer == "lamp" else 0, 0.5)
-    low = c.depth[GROUND_FLOOR:] == c.depth.dtype.type(DEPTH)
-    c.alb[GROUND_FLOOR:][low] *= GROUND_SHADE  # the paint, not the light: sunlight comes in steps
+    ground_floor = GROUND_FLOOR + DROP
+    low = c.depth[ground_floor:] == c.depth.dtype.type(DEPTH)
+    c.alb[ground_floor:][low] *= GROUND_SHADE  # the paint, not the light: sunlight comes in steps

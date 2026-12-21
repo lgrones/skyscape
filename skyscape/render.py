@@ -611,10 +611,14 @@ def air_light(lit, c: Canvas, L: Light, lamps):
     return mix(lit, band[c.air_x], (air * (1 - 0.7 * lamps))[..., None])
 
 
+def snow_lies(weather: Weather) -> bool:
+    return bool(weather.snow_depth > 0.005 or weather.snow)
+
+
 def snow_on(c: Canvas, weather: Weather) -> np.ndarray:
     """Where snow lies: on everything that faces up."""
     solid = (c.tag != SKY) & (c.tag != CLOUD)
-    return (c.nrm[..., 1] < -0.45) & solid & bool(weather.snow_depth > 0.005 or weather.snow)
+    return (c.nrm[..., 1] < -0.45) & solid & snow_lies(weather)
 
 
 def snow_light(L: Light) -> np.ndarray:
@@ -673,7 +677,7 @@ def shade(c: Canvas, L: Light):
         shadecol = shadecol + moon[..., None] * np.array([0.62, 0.7, 0.95], np.float32)
     lit = c.alb * shadecol
 
-    if weather.snow_depth > 0.005 or weather.snow:  # snow on anything facing up
+    if snow_lies(weather):  # snow on anything facing up
         up = snow_on(c, weather)
         lit[up] = mix(lit[up], np.array([0.95, 0.96, 1.0], np.float32) * shadecol[up] * snow_light(L), 0.85)
     elif weather.temperature < 0 and s.hour < 11 and s.cloudiness < 0.5:  # hoarfrost on a clear morning
@@ -823,6 +827,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     leaves = Canvas(width, height)
     scene.leaves = leaves
     scene.sun_x = view.place(s.sun)[0]
+    scene.snowy = snow_lies(weather)
     # laundry out on a dry, bright day, more at the weekend
     dry = not (weather.rain or weather.snow or weather.fog) and weather.cloud_cover < 70
     if dry and 8 <= when.hour < 16:

@@ -13,7 +13,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import frontrow, wintertrees
+from . import frontrow, gardentrees
 from .canvas import (
     BEACON, FOLIAGE, FRONT, GLASS, GROUND, LAMP, PEAK, SIGN, SOLID, UP, VENDING, WATER, WINDOW, WIRE, Canvas, norm,
 )
@@ -129,9 +129,11 @@ class Lookout:
         self.konbini = None  # (x0, x1) of the convenience store in the front row
         self.detailed = detailed and frontrow.fits(width, height)  # the hand-drawn front row (frontrow.py)
         self.sun_x = -1.0  # the sun's column, for art that is lit from one side (set by render)
+        self.snowy = False  # snow lies: set by render_layers
         self.koinobori = []  # pole tops (x, y) for the live layer's carp streamers
         self.doors = []  # (x, width, top, base) of the front houses' doors, for New Year decorations
-        self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
+        # the garden trees: in front of the last houses, behind the fence
+        self.bush_depth = gardentrees.EVERGREEN_DEPTH if self.detailed else 0.25
 
     def rng(self, salt: int):
         return np.random.default_rng([self.seed, salt])
@@ -502,7 +504,7 @@ class Lookout:
                         del self.eaves[ne:], self.balconies[nb:], self.doors[nd:]
                         if self.detailed:
                             kx, kend = frontrow.KONBINI
-                            self.konbini_shop(c, kx, self.path_y(0) + 1, kend - kx, s)
+                            self.konbini_shop(c, kx, self.path_y(0) + 1, kend - kx, s, frontrow.DROP)
                             # a plant room on the roof hides the lit shop front behind it
                             roof = self.path_y(0) - round(8.5 * s)
                             c.rect(kx, roof - 5, kx + 11, roof, (186, 190, 194))
@@ -538,6 +540,7 @@ class Lookout:
     def front_row(self, c: Canvas):
         """The hand-drawn houses, in the places of the generated ones."""
         c.z, c.t = frontrow.DEPTH, SOLID
+        self.koinobori = [(px_, ptop + frontrow.DROP) for px_, ptop in self.koinobori]
         for px_, ptop in self.koinobori:
             self.carp_pole(c, int(px_), int(ptop) - 3, self.path_y(0))
         frontrow.draw(c, self.rng(43), self.christmas(), self.laundry, self.leaves)
@@ -649,12 +652,14 @@ class Lookout:
     # front out to plain white and the shelves disappear
     KONBINI_GLASS, KONBINI_SIGN, KONBINI_POOL = 0.53, 0.74, 0.52
 
-    def konbini_shop(self, c: Canvas, x, base, bw, s):
+    def konbini_shop(self, c: Canvas, x, base, bw, s, sunk=0):
         """A convenience store in the front row, lit day and night: low and flat-roofed, a
         three-stripe sign band, a big glass front with shelves, a door, AC units on the roof,
-        and a pool of light on the path. Generic, no real chain's colours or name."""
+        and a pool of light on the path. Generic, no real chain's colours or name. `sunk`: how
+        far it reaches down behind the path's edge; its sign stays above the railing."""
         x, bw = int(x), int(bw)
         top = int(base - round(8.5 * s))  # tall enough that its sign shows over the railing
+        edge, base = int(base), base + sunk
         wall = (222, 224, 226)
         c.rect(x, top, x + bw, base, wall)
         c.rect(x, top - 1, x + bw, top, scale(wall, 1.05), normal=UP)  # parapet
@@ -675,7 +680,7 @@ class Lookout:
         c.rect(door, gy0, door + 5, int(base), (120, 130, 140), kind=VENDING,
                ecol=scale((214, 226, 240), glass))  # the door
         c.rect(door + 2, gy0, door + 3, int(base), (90, 96, 104))
-        c.lights.append((x + bw / 2, base - 2, scale((236, 244, 255), self.KONBINI_POOL), self.h * 0.14, (x, top - 3, x + bw, int(base))))
+        c.lights.append((x + bw / 2, edge - 2, scale((236, 244, 255), self.KONBINI_POOL), self.h * 0.14, (x, top - 3, x + bw, edge)))
         self.konbini = (x, x + bw)
 
     def house(self, c: Canvas, x, base, bw, bh, s, rng):
@@ -868,6 +873,7 @@ class Lookout:
             if self.detailed:
                 c.t, c.z = SOLID, frontrow.DEPTH
             for dx, w, top, base in self.doors[::2]:
+                base = min(base, self.path_y(0))  # tall enough to show over the path's edge
                 for side in (int(dx) - 3, int(dx + w) + 1):  # kadomatsu: three bamboo stalks in pine
                     c.rect(side, base - 5, side + 2, base, (80, 140, 70))
                     c.px(side, base - 6, (110, 170, 90))
@@ -912,12 +918,13 @@ class Lookout:
         """Garden trees behind the fence, as in the concept painting: a few broad crowns
         standing well over the railing, spaced with gaps, each a dome of leaf clumps with
         a lobed top that catches the light and a dark inside; on their own canvas when the
-        live wallpaper sways them."""
+        live wallpaper sways them. The detailed front row has its own, drawn by hand."""
+        if self.detailed:
+            gardentrees.draw(c, self.leaves, self.month, self.sun_x, self.snowy)
+            return
         rng = self.rng(3)
         lc = self.leaves if self.leaves is not None else c
         leaves = season_leaves(self.month)
-        if leaves is None and self.detailed:  # winter: the broadleaf trees stand bare
-            wintertrees.draw(c, self.leaves, self.sun_x)
         lc.t, lc.z = FOLIAGE, self.bush_depth
         rail, bottom = self.rail_y(0), self.path_y(0)
         x = rng.uniform(-10, 30)
@@ -936,13 +943,9 @@ class Lookout:
             if abs(left - x) > 32:
                 pass
             elif leaves is None and pick >= evergreen:
-                if not self.detailed:  # those are drawn already, by hand
-                    self.bare_tree(lc, left + width / 2, rail - crown, width, bottom, crng)
+                self.bare_tree(lc, left + width / 2, rail - crown, width, bottom, crng)
             else:
-                middle = left + width / 2
-                if self.detailed and pick >= 0.6:  # one that stands bare in winter
-                    middle = wintertrees.place(middle)
-                self.tree_crown(lc, middle, rail - crown, width, bottom, pal, crng)
+                self.tree_crown(lc, left + width / 2, rail - crown, width, bottom, pal, crng)
             # sometimes a second crown right beside it, so trees group; else a gap
             x += width * (rng.uniform(0.45, 0.75) if rng.random() < 0.3 else 1) + (
                 rng.uniform(12, 72) if rng.random() >= 0.3 else 0)
