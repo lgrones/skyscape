@@ -138,5 +138,4 @@ def draw(c: Canvas, rng, christmas=False, laundry=0.0, laundry_canvas: Canvas | 
             else:
                 _paint(c, layers.get(layer, {}), LAMP if layer == "lamp" else 0, 0.5)
     low = c.depth[GROUND_FLOOR:] == c.depth.dtype.type(DEPTH)
-    c.occ[GROUND_FLOOR:][low] *= GROUND_SHADE
-    c.sun[GROUND_FLOOR:][low] *= GROUND_SHADE
+    c.alb[GROUND_FLOOR:][low] *= GROUND_SHADE  # the paint, not the light: sunlight comes in steps
