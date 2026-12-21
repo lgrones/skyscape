@@ -593,6 +593,24 @@ def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
                  sky_warm, sky_cool, glow_dir)
 
 
+def air_light(lit, c: Canvas, L: Light, lamps):
+    """Aerial perspective: mix the horizon's sky into the city, each layer by its own share
+    (Lookout.AIR_FAR to AIR_NEAR), a little more through rain or fog. A building takes one
+    flat colour, from the sky above its middle, so its planes stay clean. `lamps` marks
+    pixels giving light, 0..1: those carry through the air better than walls do."""
+    if not c.air.any() or L.sky.shape[1] != c.w:
+        return lit
+    w = L.s.weather
+    air = c.air * (1.4 if w.fog else 1 + 0.3 * w.intensity if w.rain else 1.0)
+    # the band just over the horizon, smoothed along it: no sun disc or dither in a wall
+    band = np.median(L.sky[L.horizon - 12 : L.horizon - 2], axis=0)
+    r = 24
+    kernel = np.hanning(2 * r + 1)[:, None] / np.hanning(2 * r + 1).sum()
+    pad = np.pad(band, ((r, r), (0, 0)), mode="edge")
+    band = np.stack([np.convolve(pad[:, i], kernel[:, 0], mode="valid") for i in range(3)], -1).astype(np.float32)
+    return mix(lit, band[c.air_x], (air * (1 - 0.7 * lamps))[..., None])
+
+
 def shade(c: Canvas, L: Light):
     """Light every non-sky pixel of a canvas. Returns (lit, emit, on, alt): `alt` is
     what each light-emitting pixel looks like with its light toggled, for the live
@@ -692,6 +710,8 @@ def shade(c: Canvas, L: Light):
     hc = L.haze_col if L.haze_col.shape[0] == c.w else L.haze_col.mean(0)  # sprites take the average
     lit = mix(lit, np.broadcast_to(hc, lit.shape), haze)
     alt = mix(alt, np.broadcast_to(hc, alt.shape), haze)
+    lit = air_light(lit, c, L, np.clip(on, 0, 1))
+    alt = air_light(alt, c, L, ((c.ekind > 0) & (on <= 0.5)).astype(np.float32))  # lights toggled
 
     # alpenglow: high snow keeps the sun's last light a while after sunset, pink-orange,
     # bright enough to cut through the haze

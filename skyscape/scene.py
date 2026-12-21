@@ -251,6 +251,14 @@ class Lookout:
         c.t = SOLID
 
     def skyline(self, c: Canvas):
+    # Aerial perspective: how much of the horizon's sky each layer of the city takes on, from
+    # the skyline and farthest row to the row behind the front houses. The tower, the hills
+    # and the front row stay clear of it (render.air_light does the mixing).
+    AIR_FAR, AIR_NEAR = 0.28, 0.07
+
+    def set_air(self, c: Canvas, amount: float, x=0):
+        c.a, c.ax = amount, int(min(max(x, 0), self.w - 1))
+
         """The far city, after the concept painting: a dense band of low blocks with
         rooftop clutter standing over the ridge's foot, darker than the ridge, and a few
         mid-rises. The near city's first row hides its lower part."""
@@ -266,6 +274,7 @@ class Lookout:
             bw = int(rng.integers(3, 9))
             col = cols[rng.integers(len(cols))]
             self.far_block(c, x, base, bw, int(rng.integers(5, 9)), col, rng)
+            self.set_air(c, self.AIR_FAR, x + bw / 2)
             x += bw + (1 if rng.random() < 0.15 else 0)
         for i in range(self.screens):  # a few mid-rises per screen
             for _ in range(int(rng.integers(2, 5))):
@@ -275,7 +284,9 @@ class Lookout:
                     continue  # leave the tower its sky
                 tall = 9 if fuji[0] < mx < fuji[1] else 17  # Fuji's skirts stay clear
                 self.far_block(c, mx, base, bw, int(rng.integers(8, tall)), cols[rng.integers(len(cols))], rng)
+                self.set_air(c, self.AIR_FAR, mx + bw / 2)
 
+        self.set_air(c, 0)
     def far_block(self, c: Canvas, x, base, bw, bh, col, rng):
         """A far building: flat face, a darker right side, a few lit windows, and now and
         then rooftop clutter (an antenna, a water tank, a crane)."""
@@ -448,11 +459,13 @@ class Lookout:
             s = self.row_scale(r)
             c.z = lerp(0.85, 0.3, (r / (self.rows - 1)) ** 0.8)
             x = -int(rng.integers(0, int(8 * s) + 2))
+            air = lerp(self.AIR_FAR, self.AIR_NEAR, r / (self.rows - 2)) if r < self.rows - 1 else 0.0
             while x < self.w:
                 bw = int(rng.uniform(6, 15) * s) + 2
                 d = self.district(x)
                 bh = int(rng.uniform(4.5, 6.2) * s) + 2
                 # houses fade in toward the viewer instead of starting all at once
+                self.set_air(c, air, x + bw / 2)
                 house_share = {self.rows - 3: 0.1, self.rows - 2: 0.3, self.rows - 1: 1.0}.get(r, 0.0)
                 if rng.random() >= house_share:
                     # the field, as in the concept painting: apartment blocks of very mixed
@@ -509,11 +522,14 @@ class Lookout:
             for _ in range(int(self.w / 45) if r < self.rows - 2 else 0):
                 tx, rr = rng.uniform(0, self.w), 1.5 + 2.2 * s
                 # the colour comes from its own stream: the seasonal list's length must not move the city
+                self.set_air(c, air, tx)
                 c.blob(tx, base - rr * 0.6, rr * 1.2, rr, leaves[crng.integers(len(leaves))], rng, ragged=0.5)
             c.t = SOLID
             if r == 4:  # the sento's chimney stands among this row's roofs
                 self.sento_chimney(c, round(self.w * 0.64), base, s)
+                self.set_air(c, air, self.w * 0.64)
             if r == rail_row:
+            self.set_air(c, 0)
                 self.railway(c, base, s)
         if self.detailed:
             self.front_row(c)

@@ -44,11 +44,14 @@ class Canvas:
         self.ecol = np.zeros((height, width, 3), np.float32)
         self.sun = np.ones((height, width), np.float32)  # 0 where something casts shade
         self.puddle = np.zeros((height, width), bool)  # where rain collects on the ground
+        self.air = np.zeros((height, width), np.float32)  # share of horizon sky mixed in, for city layers
+        self.air_x = np.zeros((height, width), np.int16)  # the column whose sky it takes: one per building
         self.lights = []  # (x, y, colour, radius): point lights that light the ground at night
         # drawing state
         self.z = 0.5
         self.t = SOLID
 
+        self.a, self.ax = 0.0, 0  # air and air_x
     # -- core -------------------------------------------------------------
 
     def _region(self, x0, y0, x1, y1):
@@ -71,6 +74,8 @@ class Canvas:
         self.occ[sel][m] = occ
         self.tag[sel][m] = self.t
         self.ekind[sel][m] = kind
+        self.air[sel][m] = self.a
+        self.air_x[sel][m] = self.ax
         self.erand[sel][m] = rand
         if kind:
             self.ecol[sel][m] = rgb(ecol)
@@ -155,6 +160,8 @@ class Canvas:
         self.occ[mask] = occ
         self.tag[mask] = self.t
         self.ekind[mask] = 0
+        self.air[mask] = self.a
+        self.air_x[mask] = self.ax
 
     def curve(self, a, b, sag, color):
         """A hanging wire from a to b, one pixel thick and gap-free."""
