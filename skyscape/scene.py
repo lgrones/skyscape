@@ -179,7 +179,7 @@ class Lookout:
         self.volcano(c)
         if self.detailed:
             self.underlay(c)
-            town.draw(c, self.when, self.snowy, self.christmas_light if self.christmas_tree() else None)
+            town.draw(c, self.when, self.snowy, self.christmas_tree())
             self.chimney, self.train = (616.5, 94.0), town.train()
             self.front_row(c)
         else:
@@ -396,16 +396,6 @@ class Lookout:
     def christmas_tree(self) -> bool:
         """The weeks the tower is lit as a Christmas tree (dates of 2025)."""
         return (11, 17) <= (self.when.month, self.when.day) <= (12, 25)
-
-    def christmas_light(self, dx, row, zone):
-        """christmas_tower for the hand-drawn tower of the detailed city, zone by zone."""
-        if zone == "steel":  # both reds brighter than on the generated tower, which the bloom lights up
-            if (dx + row) % 2:
-                return (170, 58, 42)
-            light = self.christmas_steel(dx, row)
-            return (255, 72, 54) if light[0] > light[1] else light
-        rows = {"antenna": 0, "top": 7, "ring": 9, "mainDeck": self.TOKYO_TOWER.index((7, "D"))}
-        return self.christmas_tower(dx, rows[zone])
 
     def tokyo_tower(self, c: Canvas, cx, base):
         red, white = (214, 74, 44), (236, 232, 226)

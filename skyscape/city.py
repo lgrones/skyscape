@@ -303,9 +303,8 @@ def _put(c: Canvas, mask, rgb, normal=FRONT):
     c.erand[mask] = 0
 
 
-def draw(c: Canvas, when: datetime, snowy: bool = False, christmas_light=None):
-    """Paint the city. `christmas_light(dx, row)` gives the tower's lights while it's dressed
-    as a Christmas tree; otherwise the scheme of the day lights it."""
+def draw(c: Canvas, when: datetime, snowy: bool = False, christmas: bool = False):
+    """Paint the city. At Christmas the tower is lit in red with green bands."""
     evening = when - timedelta(hours=6)  # one pattern of lit windows from morning to morning
     rng = np.random.default_rng([11, evening.year, evening.timetuple().tm_yday])
     spec = data()["windowLight"]
@@ -334,7 +333,7 @@ def draw(c: Canvas, when: datetime, snowy: bool = False, christmas_light=None):
                 burning = lit & (s.lit == data()["litPalette"][name]).all(-1)
                 c.ekind[burning], c.erand[burning] = LAMP, LANTERN if name.startswith("lantern") else 0.5  # all night
         if step == "TOWER":
-            _light_tower(c, when, christmas_light)
+            _light_tower(c, when, christmas)
 
 
 def windows(c: Canvas) -> np.ndarray:
@@ -359,9 +358,10 @@ def clock_hands(hour: float) -> dict:
 # --- tower --------------------------------------------------------------------
 
 
-def scheme(when: datetime) -> str:
-    """How the tower is lit, by the real one's calendar. Christmas is not here: that light is
-    scene.christmas_tower."""
+def scheme(when: datetime, christmas: bool = False) -> str:
+    """How the tower is lit, by the real one's calendar."""
+    if christmas:
+        return "christmas"
     md = (when.month, when.day)
     if (10, 1) <= md <= (10, 3):
         return "pinkRibbon"
@@ -370,13 +370,42 @@ def scheme(when: datetime) -> str:
     return "landmarkSummer" if (7, 7) <= md < (10, 1) else "landmarkWinter"
 
 
+def _on_leg_band(x: int, y: int) -> bool:
+    """The Christmas chain around the legs: the slant of the bands on the shaft, but further
+    apart, as the tower is wider here and several at once look like loose dots."""
+    b = tower()["schemes"]["christmas"]["legBand"]
+    return (x - tower()["x"] - b["slope"] * (y - b["from"])) % b["period"] < b["width"]
+
+
+@lru_cache(maxsize=1)
+def christmas_chain() -> dict:
+    """{(x, y): (r, g, b)} where that chain crosses the open steel. Only its light is there:
+    by day, and everywhere else, the gaps show what is behind the tower."""
+    legs = {(x, y) for rects in tower()["zones"]["legs"].values() for x0, y0, w, h in rects
+            for y in range(y0, y0 + h) for x in range(x0, x0 + w)}
+    green = _hex(tower()["schemes"]["christmas"]["band"]["color"])
+    out = {}
+    for y in {y for _, y in legs}:
+        row = [x for x, y_ in legs if y_ == y]
+        for x in range(min(row), max(row)):
+            if (x, y) not in legs and _on_leg_band(x, y):
+                out[x, y] = tuple(green * (0.75 if x < tower()["x"] else 0.6))
+    return out
+
+
 @lru_cache(maxsize=8)
 def tower_light(name: str) -> dict:
     """{(x, y): (r, g, b)} of the lit tower."""
     t = tower()
     s, tones = t["schemes"][name], t["lighting"]["tones"]
     bottom, top = _hex(s["flood"][0]), _hex(s["flood"][-1])
+    band, banded = s.get("band"), {tuple(p) for p in t["bandPixels"]}
     out = {}
+
+    def in_band(x, y, zone):  # green, winding around the steel
+        if zone == "legs" and "legBand" in s:
+            return _on_leg_band(x, y)
+        return band and (x, y) in banded and (x - t["x"] - band["slope"] * y) % band["period"] < band["width"]
 
     def flood(y):
         k = (t["baseY"] - y) / (t["baseY"] - t["topY"])
@@ -385,8 +414,6 @@ def tower_light(name: str) -> dict:
     def put(x, y, colour):
         out[x, y] = tuple(int(v) for v in np.floor(np.minimum(255, colour) + 0.5))
 
-    for x, y in t["body"]:  # a dim glow between the legs makes it one solid shape
-        put(x, y, flood(y).astype(float) * s["body"] * s["level"])
     for zone in t["drawOrder"]:
         for name_, rects in t["zones"][zone].items():
             tone_name = name_.split(".")[1]
@@ -401,58 +428,18 @@ def tower_light(name: str) -> dict:
                             colour, tone = _hex(s["antenna"]), max(tone, 0.9)
                         elif zone == "antenna":
                             tone *= tones["antennaFactor"]
-                    for x in range(x0, x0 + w):
-                        put(x, y, colour.astype(float) * tone * s["level"])
+                    for x in range(x0, x0 + w):  # a band has the tone of the steel under it
+                        paint = _hex(band["color"]) if in_band(x, y, zone) else colour
+                        put(x, y, paint.astype(float) * tone * s["level"])
     for row, colour in zip(t["tiers"], s.get("dots", [])):
         for x, y in row:
             put(x, y, _hex(colour))
-    for x, y, colour, _ in s.get("points", []):
-        put(x, y, _hex(colour))
     return out
 
 
-def _zones() -> dict:
-    """{(x, y): zone} of the whole tower, the gaps between its legs included."""
-    t = tower()
-    out = {(x, y): "body" for x, y in t["body"]}
-    for zone in t["drawOrder"]:
-        out |= {(x, y): zone for rects in t["zones"][zone].values() for x0, y0, w, h in rects
-                for y in range(y0, y0 + h) for x in range(x0, x0 + w)}
-    return out
-
-
-@lru_cache(maxsize=1)
-def tower_shade() -> dict:
-    """{(x, y): level} of the shading that gives the Christmas light its depth: bright left
-    edge, dark right one, the far legs darker still. The other schemes have theirs painted in."""
-    d = json.loads((ART / "tower-depth.json").read_text())
-    return {(x, y): d["levels"][name] for name, rects in d["rects"].items()
-            for x0, y0, w, h in rects for y in range(y0, y0 + h) for x in range(x0, x0 + w)}
-
-
-def _shaded(colour, level: dict, light: bool) -> tuple:
-    k = level["highlight"]
-    f = level["light" if light else "steel"]
-    return tuple(v * g * (1 - k) + w * k for v, g, w in zip(colour, f, (255, 238, 214)))
-
-
-def _light_tower(c: Canvas, when: datetime, christmas_light):
-    if christmas_light:
-        zones = _zones()
-        ring = max(y for (_, y), zone in zones.items() if zone == "topDeck")  # the lower row of the top deck
-        light = {}
-        for (x, y), zone in zones.items():
-            if zone in ("legs", "shaft", "body"):
-                zone = "steel"
-            elif zone == "topDeck":
-                zone = "ring" if y == ring else "top"
-            dx, row = x - tower()["x"], y - tower()["topY"]
-            light[x, y] = _shaded(christmas_light(dx, row, zone), tower_shade()[x, y], zone != "steel" or (dx + row) % 2 == 0)
-    else:
-        light = tower_light(scheme(when))
-    for (x, y), colour in light.items():
+def _light_tower(c: Canvas, when: datetime, christmas: bool):
+    for (x, y), colour in tower_light(scheme(when, christmas)).items():
         c.ekind[y, x], c.erand[y, x] = LAMP, 0.5  # steady
-        c.depth[y, x] = TOWER_DEPTH  # also between the legs, where by day the sky shows
         c.ecol[y, x] = np.array(colour, np.float32) / 255 / 1.15  # render.shade turns lights up by 1.15
     x, y = tower()["beacons"][0]
     c.ekind[y, x], c.ecol[y, x] = BEACON, np.array((255, 70, 60), np.float32) / 255
@@ -462,11 +449,12 @@ def is_tower(c: Canvas) -> np.ndarray:
     return c.depth == c.depth.dtype.type(TOWER_DEPTH)
 
 
-def tower_glow(c: Canvas, when: datetime) -> np.ndarray:
-    """(h, w, 3) to screen over the sky, hills and skyline: hard steps around the lit tower."""
+def tower_glow(c: Canvas, when: datetime, christmas: bool = False) -> np.ndarray:
+    """(h, w, 3) to screen over the sky, hills and skyline: hard steps around the lit tower,
+    also in the gaps of its steel, never on it."""
     h, w = c.depth.shape
     out = np.zeros((h, w, 3), np.float32)
-    ys, xs = np.array([(y, x) for x, y in _zones()]).T
+    ys, xs = np.array([(y, x) for x, y in tower_light(scheme(when, christmas))]).T
     r = max(step["radius"] for step in tower()["lighting"]["glow"])
     y0, y1, x0, x1 = ys.min() - r, ys.max() + r + 1, xs.min() - r, xs.max() + r + 1
     gy, gx = np.mgrid[y0:y1, x0:x1]
@@ -475,7 +463,7 @@ def tower_glow(c: Canvas, when: datetime) -> np.ndarray:
     for step in tower()["lighting"]["glow"]:
         dark[near <= step["radius"]] *= 1 - step["opacity"]
     behind = c.depth[y0:y1, x0:x1] > TOWER_DEPTH + 1e-3
-    colour = _hex(tower()["schemes"][scheme(when)]["glow"]) / 255
+    colour = _hex(tower()["schemes"][scheme(when, christmas)]["glow"]) / 255
     out[y0:y1, x0:x1] = ((1 - dark) * behind)[..., None] * colour
     return out
 

@@ -916,9 +916,8 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         if scene.detailed:
             source = np.where(city.windows(c)[..., None], source * CITY_BLOOM, source)
             source = np.where(city.lanterns(c)[..., None], 0, source)  # they bring their own glow
-        own_glow = scene.detailed and not scene.christmas_tree()  # the drawn tower's schemes bring theirs
-        panels |= scene.detailed & city.is_tower(c)  # the glow goes behind it, or its shading washes out
-        if own_glow:
+            # and so does the tower: its glow goes behind it
+            panels |= city.is_tower(c)
             source = np.where(city.is_tower(c)[..., None], 0, source)
         e8 = Image.fromarray((np.clip(source, 0, 1) * 255).astype(np.uint8))
         near = np.asarray(e8.filter(ImageFilter.GaussianBlur(1)), np.float32) / 255
@@ -939,9 +938,12 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         out = 1 - (1 - out) * (1 - bloom)
         if scene.detailed:
             out = 1 - (1 - out) * (1 - city.lantern_glow(c) * float(on[city.lanterns(c)].max(initial=0)))
-        if own_glow:
             lit_up = float(on[city.is_tower(c)].max())
-            out = 1 - (1 - out) * (1 - city.tower_glow(c, when) * lit_up)
+            out = 1 - (1 - out) * (1 - city.tower_glow(c, when, scene.christmas_tree()) * lit_up)
+            if scene.christmas_tree():
+                for (x, y), colour in city.christmas_chain().items():
+                    if c.depth[y, x] > city.TOWER_DEPTH:  # nothing stands in front of the tower here
+                        out[y, x] = mix(out[y, x], np.array(colour, np.float32) / 255, lit_up)
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)
     diamond_fuji(out, view, s, scene)

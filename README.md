@@ -40,4 +40,4 @@ same. The scenes are listed in `REEL` in `skyscape/showcase.py`.
 ## Layout
 
 `astro.py` sun and moon, `weather.py` Open-Meteo and the station, `canvas.py` paint buffers,
-`scene.py` the scene, `city.py` the hand-drawn city, landmarks, tower, train and konbini (`art/city.json`, `tower.json`, `tower-depth.json`, `train.json`, `konbini.json`), `frontrow.py` the front houses (`art/front-row.json`), `gardentrees.py` their trees (`art/garden-trees.json`), `poles.py` the power poles and street lamps (`art/poles.json`), `foreground.py` fence, edge house, bins and drinks machine (`art/foreground.json`), `render.py` lighting, `apply.py` caelestia hand-off.
+`scene.py` the scene, `city.py` the hand-drawn city, landmarks, tower, train and konbini (`art/city.json`, `tower.json`, `train.json`, `konbini.json`), `frontrow.py` the front houses (`art/front-row.json`), `gardentrees.py` their trees (`art/garden-trees.json`), `poles.py` the power poles and street lamps (`art/poles.json`), `foreground.py` fence, edge house, bins and drinks machine (`art/foreground.json`), `render.py` lighting, `apply.py` caelestia hand-off.
