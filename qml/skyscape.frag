@@ -50,6 +50,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 fires;        // two foxfires, x y x y, -1000 when there are none
     float lampsFrom;   // when the street lamps come on, s after the render; long ago mostly
     float lampsX;      // the first column they light; the drinks machine's light is left of it
+    vec2 schoolClock;  // middle of the school clock's face, -1000 when there is none
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -417,6 +418,18 @@ float streetLamp(vec2 p) {
 bool isTwig(vec4 c) { return c.a > 0.5 && c.a < 0.998; }
 vec4 crown(vec4 c) { return isTwig(c) ? vec4(0.0) : c; }
 
+// how much of its light the school clock's face keeps under the hands (as city.clock_hands)
+float clockHands(vec2 d) {
+    if (max(abs(d.x), abs(d.y)) > 2.0) return 1.0;
+    float now = hour + elapsed / 3600.0;
+    float a = 6.2831853 * floor(fract(now) * 12.0 + 0.5) / 12.0;
+    vec2 minuteDir = vec2(sin(a), -cos(a));
+    a = 6.2831853 * now / 12.0;
+    vec2 hourDir = vec2(sin(a), -cos(a));
+    if (d == vec2(0.0) || d == floor(hourDir * 1.2 + 0.5)) return 0.2;
+    return d == floor(minuteDir * 2.0 + 0.5) || d == floor(minuteDir * 0.9 + 0.5) ? 0.5 : 1.0;
+}
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -509,6 +522,8 @@ void main() {
         col *= g > 0.94 ? 1.22 : 1.0;
     }
 
+    col *= clockHands(p - schoolClock);
+
     // the train runs along the viaduct, alternating direction (same timetable as render.py)
     if (trainOn > 0.5 && behindTrain && p.y >= trainY && p.y < trainY + trainSize.y) {
         float tt = mod(time, trainPeriod);
@@ -517,6 +532,7 @@ void main() {
         x0 = floor(x0);
         float u = p.x - x0;
         if (u >= 0.0 && u < trainSize.x) {
+            if (leftward) u = trainSize.x - 1.0 - u;  // the sprite runs right: mirrored, its headlights lead
             vec4 t = texel(train, trainSize, vec2(u, p.y - trainY));
             col = mix(col, t.rgb, t.a);
         }

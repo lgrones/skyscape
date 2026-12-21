@@ -16,7 +16,7 @@ from PIL import Image, ImageFilter
 
 from . import astro
 from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, TWIG, VENDING, WATER, WINDOW, WIRE, Canvas
-from . import figures, foreground, frontrow, poles
+from . import city, figures, foreground, frontrow, poles
 from .scene import Lookout, fireworks, meteor_shower
 from .weather import Weather
 
@@ -562,11 +562,22 @@ def street_lamps(c: Canvas) -> np.ndarray:
     return (c.ekind == LAMP) & np.isclose(c.erand, poles.STREET)
 
 
-MACHINE_BLOOM = 0.55  # the drawn drinks machine is one bright panel: at full strength it drowns its frame
+PANEL_BLOOM = 0.55  # drinks machine, konbini and store sign are large bright panels: at full strength they drown their frames
+
+
+CITY_BLOOM = 0.6  # the city's windows stand close: at full strength their halos merge into grey fog on the walls
 
 
 def shaped_vending(c: Canvas) -> np.ndarray:
     return (c.ekind == VENDING) & np.isclose(c.erand, foreground.SHAPED)
+
+
+def shop_lights(c: Canvas) -> np.ndarray:
+    return (c.ekind == VENDING) & np.isclose(c.erand, city.OPEN)
+
+
+def store_signs(c: Canvas) -> np.ndarray:
+    return (c.ekind == SIGN) & np.isclose(c.erand, city.STORE_SIGN)
 
 
 def light_state(c: Canvas, s: Sky):
@@ -579,8 +590,9 @@ def light_state(c: Canvas, s: Sky):
     out[(k == LAMP) & (r < 0.85)] = night_on
     out[street_lamps(c)] = float(night_on > 0.5)  # on or off, with the porch lamps
     out[k == VENDING] = 0.3 + 0.7 * dark
-    out[shaped_vending(c)] = night_on  # the drawn machine: from dusk to dawn, by day it's as painted
+    out[shaped_vending(c) | shop_lights(c)] = night_on  # drawn ones: from dusk to dawn, by day as painted
     out[(k == SIGN) & (r < 0.8)] = night_on * (1.0 if (hour >= 16 or hour < 2) else 0.0)
+    out[store_signs(c)] = night_on * (16 <= hour < 22)
     out[k == BEACON] = night_on
     return out
 
@@ -644,17 +656,20 @@ def air_light(lit, c: Canvas, L: Light, lamps):
     (Lookout.AIR_FAR to AIR_NEAR), a little more through rain or fog. A building takes one
     flat colour, from the sky above its middle, so its planes stay clean. `lamps` marks
     pixels giving light, 0..1: those carry through the air better than walls do."""
-    if not c.air.any() or L.sky.shape[1] != c.w:
+    if not c.air.any():
         return lit
     w = L.s.weather
-    air = c.air * (1.4 if w.fog else 1 + 0.3 * w.intensity if w.rain else 1.0)
+    air = np.minimum(c.air * (1.4 if w.fog else 1 + 0.3 * w.intensity if w.rain else 1.0), 0.85)
     # the band just over the horizon, smoothed along it: no sun disc or dither in a wall
     band = np.median(L.sky[L.horizon - 12 : L.horizon - 2], axis=0)
     r = 24
     kernel = np.hanning(2 * r + 1)[:, None] / np.hanning(2 * r + 1).sum()
     pad = np.pad(band, ((r, r), (0, 0)), mode="edge")
     band = np.stack([np.convolve(pad[:, i], kernel[:, 0], mode="valid") for i in range(3)], -1).astype(np.float32)
-    return mix(lit, band[c.air_x], (air * (1 - 0.7 * lamps))[..., None])
+    if L.sky.shape[1] != c.w:  # the train, somewhere along it
+        band = np.broadcast_to(band.mean(0), (c.w, 3))
+    carry = np.where((c.ekind == LAMP) & (c.depth == city.TOWER_DEPTH), 1, c.carry).astype(np.float32)
+    return mix(lit, band[c.air_x], (air * (1 - carry * lamps))[..., None])
 
 
 def snow_lies(weather: Weather) -> bool:
@@ -896,7 +911,14 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     if s.darkness > 0.05:
         # the street lamps bring their own light, drawn as shapes
         source = np.where(street_lamps(c)[..., None], 0, emit)
-        source = np.where(shaped_vending(c)[..., None], source * MACHINE_BLOOM, source)
+        panels = shaped_vending(c) | shop_lights(c) | store_signs(c)
+        source = np.where(panels[..., None], source * PANEL_BLOOM, source)
+        if scene.detailed:
+            source = np.where(city.windows(c)[..., None], source * CITY_BLOOM, source)
+        own_glow = scene.detailed and not scene.christmas_tree()  # the drawn tower's schemes bring theirs
+        panels |= scene.detailed & city.is_tower(c)  # the glow goes behind it, or its shading washes out
+        if own_glow:
+            source = np.where(city.is_tower(c)[..., None], 0, source)
         e8 = Image.fromarray((np.clip(source, 0, 1) * 255).astype(np.uint8))
         near = np.asarray(e8.filter(ImageFilter.GaussianBlur(1)), np.float32) / 255
         far = np.asarray(e8.filter(ImageFilter.GaussianBlur(3)), np.float32) / 255
@@ -912,8 +934,11 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         bloom = steps(np.clip(amount * s.darkness - 0.05, 0, 1), 6)[..., None] * hue
         # white ground catches more of it: warm snow under a lit window
         bloom = np.where(snow_on(c, weather)[..., None], np.clip(bloom * 1.7, 0, 1), bloom)
-        bloom[shaped_vending(c)] = 0  # the drawn drinks glow, but stay readable themselves
+        bloom[panels] = 0  # their colours are final: they glow, but stay readable themselves
         out = 1 - (1 - out) * (1 - bloom)
+        if own_glow:
+            lit_up = float(on[city.is_tower(c)].max())
+            out = 1 - (1 - out) * (1 - city.tower_glow(c, when) * lit_up)
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)
     diamond_fuji(out, view, s, scene)
@@ -942,7 +967,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
 
     tc, train_y, train_z = scene.train
     tlit, _, _, _ = shade(tc, L)
-    train = np.dstack([np.clip(tlit, 0, 1), np.ones(tc.tag.shape, np.float32)])
+    train = np.dstack([np.clip(tlit, 0, 1), (tc.tag != SKY).astype(np.float32)])
 
     llit, _, _, _ = shade(leaves, L)
     leaf_px = leaves.tag != SKY
@@ -997,18 +1022,20 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "cloudiness": s.cloudiness,
         "path_y": float(scene.path_y(0)),
         "chimney": [float(v) for v in scene.chimney],
-        "hour": when.hour + when.minute / 60,  # the bathhouse smokes from afternoon to midnight
+        "hour": when.hour + when.minute / 60 + when.second / 3600,  # the bathhouse smokes from afternoon to midnight
         "temperature": float(weather.temperature),  # heat shimmer from 28 degrees
         "horizon": float(scene.horizon),
         "fireworks": fireworks(when, s.darkness),
         "meteors": 4.0 if meteor_shower(when) else 1.0,  # shooting stars: more on shower nights
         "koinobori": [v for xy in (scene.koinobori + [(-1.0, -1.0)] * 3)[:3] for v in xy],
         "iss": iss_path(when, lat, lon, view) if iss else [],
+        "clock": list(city.clock()) if scene.detailed else [-1000, -1000],  # its hands move live
     }
     # sky pixels carry no light to toggle, so `alt` holds the sky without glow there: the
     # live layer draws the clouds onto that and puts the glow back on top, or a cloud
     # drifting behind the tower would hide its halo
     alt = np.where(sky_px[..., None], no_glow, alt)
+    alt[c.steady] = base[c.steady, :3]
     result = Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), train, params, figures.sheet(L))
     params["lamps_on"] = bool((on[street_lamps(c)] > 0.5).any())
     params["lamps_x"] = poles.light_starts()  # the machine's light, left of here, doesn't blink with them
@@ -1074,12 +1101,17 @@ def composite(layers: Layers, cloud_shift: float = 0.0) -> np.ndarray:
     if tx is not None:
         th, tw = layers.train.shape[:2]
         ty = layers.params["train_y"]
+        leftward = int(layers.params["time"] % 3600 // layers.params["train_period"]) % 2 == 1
         for i in range(tw):
-            x = int(tx) + i
+            x, col = int(tx) + i, tw - 1 - i if leftward else i  # white lights lead, red ones follow
             if 0 <= x < w:
                 for j in range(th):
-                    if level[ty + j, x] >= 170:
-                        out[ty + j, x] = layers.train[j, i, :3]
+                    if level[ty + j, x] >= 170 and layers.train[j, col, 3] > 0:
+                        out[ty + j, x] = layers.train[j, col, :3]
+    cx, cy = layers.params["clock"]
+    for (dx, dy), left in city.clock_hands(layers.params["hour"]).items():
+        if 0 <= cx + dx < w:
+            out[cy + dy, cx + dx] *= left
     lv = layers.leaves
     behind = (level >= 85)[..., None]
     out = np.where(behind, mix(out, lv[..., :3], lv[..., 3:4]), out)

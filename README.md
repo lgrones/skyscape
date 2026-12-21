@@ -12,7 +12,7 @@ skyscape preview --at 16:40 --weather snow -o test.png   # try a moment
 skyscape on       # apply now and keep updating (needs the daemon)
 skyscape off      # stop, restore the previous wallpapers
 skyscape daemon   # started from Hyprland's execs.lua
-skyscape houses simple   # the generated front row instead of the hand-drawn one (detailed)
+skyscape houses simple   # the generated town instead of the hand-drawn one (detailed)
 ```
 
 Weather presets: clear, fair, cloudy, overcast, fog, drizzle, rain, storm, snow, snowy.
@@ -40,4 +40,4 @@ same. The scenes are listed in `REEL` in `skyscape/showcase.py`.
 ## Layout
 
 `astro.py` sun and moon, `weather.py` Open-Meteo and the station, `canvas.py` paint buffers,
-`scene.py` the scene, `frontrow.py` the hand-drawn front houses (`art/front-row.json`), `gardentrees.py` their trees (`art/garden-trees.json`), `poles.py` the power poles and street lamps (`art/poles.json`), `foreground.py` fence, edge house, bins and drinks machine (`art/foreground.json`), `render.py` lighting, `apply.py` caelestia hand-off.
+`scene.py` the scene, `city.py` the hand-drawn city, landmarks, tower, train and konbini (`art/city.json`, `tower.json`, `tower-depth.json`, `train.json`, `konbini.json`), `frontrow.py` the front houses (`art/front-row.json`), `gardentrees.py` their trees (`art/garden-trees.json`), `poles.py` the power poles and street lamps (`art/poles.json`), `foreground.py` fence, edge house, bins and drinks machine (`art/foreground.json`), `render.py` lighting, `apply.py` caelestia hand-off.

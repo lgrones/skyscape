@@ -11,7 +11,7 @@
                                                               (and shows it, live on every save),
                                                               check marks lone pixels in art/check.png
   skyscape gif     [-o FILE]                                  film the README's scenes into docs/scenes.gif
-  skyscape houses [detailed|simple]                           the front row: hand-drawn, or generated
+  skyscape houses [detailed|simple]                           the town: hand-drawn, or generated
 """
 
 import argparse

@@ -13,6 +13,7 @@ from datetime import datetime
 
 import numpy as np
 
+from . import city as town
 from . import foreground as props
 from . import frontrow, gardentrees
 from . import poles as street
@@ -176,9 +177,15 @@ class Lookout:
     def build(self, c: Canvas):
         self.hills(c)
         self.volcano(c)
-        self.skyline(c)
-        self.landmarks(c)
-        self.city(c)
+        if self.detailed:
+            self.underlay(c)
+            town.draw(c, self.when, self.snowy, self.christmas_light if self.christmas_tree() else None)
+            self.chimney, self.train = (616.5, 94.0), town.train()
+            self.front_row(c)
+        else:
+            self.skyline(c)
+            self.landmarks(c)
+            self.city(c)
         self.airing()
         self.decorations(c)
         self.treeline(c)
@@ -379,9 +386,26 @@ class Lookout:
             return (206, 176, 255)
         if self.TOKYO_TOWER[i][1] == "D":
             return (232, 230, 255)
+        return self.christmas_steel(dx, i)
+
+    def christmas_steel(self, dx, i):
         if (dx + i) % 2:
             return self.XMAS_STEEL
         return (255, 48, 40) if ((dx + i) // 2 + 2 * i) % 3 == 0 else (52, 216, 84)
+
+    def christmas_tree(self) -> bool:
+        """The weeks the tower is lit as a Christmas tree (dates of 2025)."""
+        return (11, 17) <= (self.when.month, self.when.day) <= (12, 25)
+
+    def christmas_light(self, dx, row, zone):
+        """christmas_tower for the hand-drawn tower of the detailed city, zone by zone."""
+        if zone == "steel":  # both reds brighter than on the generated tower, which the bloom lights up
+            if (dx + row) % 2:
+                return (170, 58, 42)
+            light = self.christmas_steel(dx, row)
+            return (255, 72, 54) if light[0] > light[1] else light
+        rows = {"antenna": 0, "top": 7, "ring": 9, "mainDeck": self.TOKYO_TOWER.index((7, "D"))}
+        return self.christmas_tower(dx, rows[zone])
 
     def tokyo_tower(self, c: Canvas, cx, base):
         red, white = (214, 74, 44), (236, 232, 226)
@@ -395,7 +419,7 @@ class Lookout:
             night = {red: (226, 112, 84), white: (226, 234, 250), core: (150, 66, 54)}
         if (10, 1) <= md <= (10, 3):  # Pink Ribbon
             night = {red: (255, 120, 176), white: (255, 196, 222), core: (214, 84, 140)}
-        xmas = (11, 17) <= md <= (12, 25)  # the Christmas tree lighting (dates of 2025)
+        xmas = self.christmas_tree()
         rows = self.TOKYO_TOWER
         top = base - len(rows)
         first_r = next(i for i, (_, p) in enumerate(rows) if p == "R")
@@ -454,15 +478,18 @@ class Lookout:
 
     # -- city -----------------------------------------------------------------
 
+    def underlay(self, c: Canvas):
+        """Seen from this high up there's no street: buildings stand edge to edge, and each
+        reaches up behind the roofs of the row in front. A dark underlay for any sliver."""
+        c.z, c.t = 0.7, SOLID
+        c.rect(0, self.horizon + 3, self.w, self.path_y(0), (58, 54, 68), normal=norm((0, -0.6, 0.8)), occ=0.5)
+
     def city(self, c: Canvas):
         rng = self.rng(2)
         leaves = season_leaves(self.month) or [(84, 92, 80)]
         crng = self.rng(21)  # garden tree colours
         rail_row = 5
-        # seen from this high up there's no street: buildings stand edge to edge, and each
-        # reaches up behind the roofs of the row in front. A dark underlay for any sliver.
-        c.z, c.t = 0.7, SOLID
-        c.rect(0, self.horizon + 3, self.w, self.path_y(0), (58, 54, 68), normal=norm((0, -0.6, 0.8)), occ=0.5)
+        self.underlay(c)
         for r in range(self.rows):
             base = self.row_base(r)
             reach = base - (self.row_base(r - 1) if r else self.horizon) + 2  # px a building must rise
@@ -509,20 +536,7 @@ class Lookout:
                         ne, nb, nd = len(self.eaves), len(self.balconies), len(self.doors)
                         self.house(Canvas(self.w, self.h), x, hb, bw, hh, s, rng)
                         del self.eaves[ne:], self.balconies[nb:], self.doors[nd:]
-                        if self.detailed:
-                            kx, kend = frontrow.KONBINI
-                            self.konbini_shop(c, kx, self.path_y(0) + 1, kend - kx, s, frontrow.DROP)
-                            # a plant room on the roof hides the lit shop front behind it
-                            roof = self.path_y(0) - round(8.5 * s)
-                            c.rect(kx, roof - 5, kx + 11, roof, (186, 190, 194))
-                            c.rect(kx, roof - 6, kx + 11, roof - 5, (206, 208, 208), normal=UP)
-                            for ly in (roof - 3, roof - 1):  # louvres
-                                c.rect(kx + 2, ly, kx + 9, ly + 1, (128, 134, 142))
-                        else:
-                            self.konbini_shop(c, x, hb, bw, s)
-                    elif r == self.rows - 1 and self.detailed:
-                        # hand-drawn below; this one only keeps the layout and the carp poles
-                        self.house(Canvas(self.w, self.h), x, hb, bw, hh, s, rng)
+                        self.konbini_shop(c, x, hb, bw, s)
                     else:
                         self.house(c, x, hb, bw, hh, s, rng)
                 else:
@@ -541,15 +555,20 @@ class Lookout:
             self.set_air(c, 0)
             if r == rail_row:
                 self.railway(c, base, s)
-        if self.detailed:
-            self.front_row(c)
 
     def front_row(self, c: Canvas):
-        """The hand-drawn houses, in the places of the generated ones."""
+        """The hand-drawn houses and the konbini between them."""
         c.z, c.t = frontrow.DEPTH, SOLID
-        self.koinobori = [(px_, ptop + frontrow.DROP) for px_, ptop in self.koinobori]
+        self.set_air(c, 0)
+        if koinobori_season(self.when):
+            self.koinobori = list(town.CARP_POLES)
         for px_, ptop in self.koinobori:
             self.carp_pole(c, int(px_), int(ptop) - 3, self.path_y(0))
+        x0, x1 = self.konbini = frontrow.KONBINI
+        town.konbini(c, x0, self.snowy)
+        edge = self.path_y(0) + 1  # its light falls on the path
+        c.lights.append(((x0 + x1) / 2, edge - 2, scale((236, 244, 255), self.KONBINI_POOL), self.h * 0.14,
+                         (x0, edge - 35, x1, edge)))
         frontrow.draw(c, self.rng(43), self.christmas(), self.laundry, self.leaves)
         self.eaves, self.doors = frontrow.eaves(), frontrow.doors()
         self.balconies = []  # their washing is part of the art
@@ -659,14 +678,12 @@ class Lookout:
     # front out to plain white and the shelves disappear
     KONBINI_GLASS, KONBINI_SIGN, KONBINI_POOL = 0.53, 0.74, 0.52
 
-    def konbini_shop(self, c: Canvas, x, base, bw, s, sunk=0):
+    def konbini_shop(self, c: Canvas, x, base, bw, s):
         """A convenience store in the front row, lit day and night: low and flat-roofed, a
         three-stripe sign band, a big glass front with shelves, a door, AC units on the roof,
-        and a pool of light on the path. Generic, no real chain's colours or name. `sunk`: how
-        far it reaches down behind the path's edge; its sign stays above the railing."""
+        and a pool of light on the path. Generic, no real chain's colours or name."""
         x, bw = int(x), int(bw)
         top = int(base - round(8.5 * s))  # tall enough that its sign shows over the railing
-        edge, base = int(base), base + sunk
         wall = (222, 224, 226)
         c.rect(x, top, x + bw, base, wall)
         c.rect(x, top - 1, x + bw, top, scale(wall, 1.05), normal=UP)  # parapet
@@ -687,7 +704,7 @@ class Lookout:
         c.rect(door, gy0, door + 5, int(base), (120, 130, 140), kind=VENDING,
                ecol=scale((214, 226, 240), glass))  # the door
         c.rect(door + 2, gy0, door + 3, int(base), (90, 96, 104))
-        c.lights.append((x + bw / 2, edge - 2, scale((236, 244, 255), self.KONBINI_POOL), self.h * 0.14, (x, top - 3, x + bw, edge)))
+        c.lights.append((x + bw / 2, int(base) - 2, scale((236, 244, 255), self.KONBINI_POOL), self.h * 0.14, (x, top - 3, x + bw, int(base))))
         self.konbini = (x, x + bw)
 
     def house(self, c: Canvas, x, base, bw, bh, s, rng):

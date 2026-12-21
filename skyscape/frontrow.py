@@ -70,7 +70,7 @@ def fits(width: int, height: int) -> bool:
     return [width, height] == data()["canvas"]
 
 
-# In the art the store stands on the middle screen (x 572-621). The five houses to its right
+# In the art the konbini stands on the middle screen (x 572-621). The five houses to its right
 # move up into its place, which frees the same width on the right screen: the konbini lights
 # that one, as the tower does the middle and the vending machine the left.
 STORE_WIDTH = 50
@@ -94,10 +94,8 @@ def _moved(b: dict, dx: int, dy: int) -> dict:
 
 @lru_cache(maxsize=1)
 def houses() -> list[dict]:
-    """The buildings to draw. Not the store: the notes to the art took the konbini for a
-    shuttered shop, but it is open day and night (scene.konbini_shop)."""
-    return [_moved(b, -STORE_WIDTH if b["id"] in MOVED_UP else 0, DROP)
-            for b in data()["buildings"] if b["id"] != "store"]
+    """The houses to draw; the konbini between them is city.konbini."""
+    return [_moved(b, -STORE_WIDTH if b["id"] in MOVED_UP else 0, DROP) for b in data()["buildings"]]
 
 
 def eaves() -> list[tuple]:

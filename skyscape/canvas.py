@@ -48,6 +48,8 @@ class Canvas:
         self.air_x = np.zeros((height, width), np.int16)  # the column whose sky it takes: one per building
         self.puddle = np.zeros((height, width), bool)  # where rain collects on the ground
         self.lights = []  # (x, y, colour, radius): point lights that light the ground at night
+        self.steady = np.zeros((height, width), bool)  # windows the live layer must not switch
+        self.carry = 0.7  # how much better light carries through that air than walls do
         # drawing state
         self.z = 0.5
         self.t = SOLID

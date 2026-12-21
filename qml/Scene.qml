@@ -64,6 +64,7 @@ ShaderEffect {
     property var lamps: layers.lamps
     property real lampsFrom: manifest?.lamps_from ?? -1000
     property real lampsX: manifest?.lamps_x ?? 0
+    property point schoolClock: Qt.point(manifest?.clock?.[0] ?? -1000, manifest?.clock?.[1] ?? -1000)
     property point sheetSize: Qt.point(manifest?.sheet_width ?? 1, manifest?.sheet_height ?? 1)
     property point cellSize: Qt.point(manifest?.figures?.cell?.[0] ?? 1, manifest?.figures?.cell?.[1] ?? 1)
     property vector4d girl: visitors.girl
@@ -78,5 +79,5 @@ ShaderEffect {
 
     // Qt caches the compiled shader by URL for as long as the process lives, also
     // across config reloads: raise v with every recompile, or the old one stays
-    fragmentShader: Qt.resolvedUrl("skyscape.frag.qsb?v=7")
+    fragmentShader: Qt.resolvedUrl("skyscape.frag.qsb?v=9")
 }
