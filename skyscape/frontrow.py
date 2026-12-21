@@ -1,0 +1,120 @@
+"""The detailed front row: 21 houses drawn by hand as data (art/front-row.json).
+
+The file holds rectangles in absolute art pixels, by palette colour name, in layers. Its
+colours are what the houses look like in plain daylight, so they are divided by GAIN to
+get the albedo the renderer lights like everything else. `skyscape houses simple` goes
+back to the generated houses in scene.py.
+"""
+
+import json
+from functools import lru_cache
+from pathlib import Path
+
+
+from .apply import STATE
+from .canvas import FRONT, LAMP, SIGN, SOLID, UP, WINDOW, Canvas, norm
+
+DATA = Path(__file__).resolve().parent.parent / "art" / "front-row.json"
+STYLE_FILE = STATE / "houses"
+STYLES = ("detailed", "simple")
+
+DEPTH = 0.32  # just beyond render.RIM_NEAR: the art has its own rim light, a second one would double it
+# what the renderer's light does to a white wall on an overcast morning, the light the art
+# was matched in. It is bluer than this, (0.557, 0.62, 0.69); taking all of that out would
+# turn the cream walls orange on a sunny day
+GAIN = (0.585, 0.62, 0.655)
+GROUND_FLOOR = 158  # first row below the band between the floors
+GROUND_SHADE = 0.86  # a little darker down there, so the fox girl's white sleeves and tail stand out
+GLOW = 0.82  # the bloom brightens lit windows again; at full strength their detail washes out
+ROOF = norm((0, -0.75, 0.55))
+HEMI = 1.3  # render.shade gives surfaces facing up this much more sky light; the art has it painted in
+CATCHES_SNOW = ("ac.top", "hedge.light", "plant.light")  # besides the roofs
+
+
+def style() -> str:
+    try:
+        name = STYLE_FILE.read_text().strip()
+    except OSError:
+        name = STYLES[0]
+    return name if name in STYLES else STYLES[0]
+
+
+def set_style(name: str) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    STYLE_FILE.write_text(name + "\n")
+
+
+@lru_cache(maxsize=1)
+def data() -> dict:
+    d = json.loads(DATA.read_text())
+    for name in ("palette", "litPalette"):
+        d[name] = {k: tuple(int(v[i : i + 2], 16) for i in (1, 3, 5)) for k, v in d[name].items()}
+    return d
+
+
+def fits(width: int, height: int) -> bool:
+    """The art is drawn for one canvas size, three monitors wide."""
+    return [width, height] == data()["canvas"]
+
+
+def houses() -> list[dict]:
+    """The buildings to draw. Not the store: the notes to the art took the konbini for a
+    shuttered shop, but it is open day and night (scene.konbini_shop)."""
+    return [b for b in data()["buildings"] if b["id"] != "store"]
+
+
+def eaves() -> list[tuple]:
+    """(x0, x1, first wall row, size, depth) as scene.eaves wants them, for snow and icicles."""
+    return [(b["wallX"][0] - 1, b["wallX"][1] + 2, b["eaveY"] + 1, 1.0, DEPTH) for b in houses()]
+
+
+def doors() -> list[tuple]:
+    """(x, width, top, base) of every wooden door, found by its lit left edge."""
+    found = []
+    for b in houses():
+        for x, y, w, h in b["layers"]["structure"].get("wood.light", []):
+            if w == 1 and h in (11, 12):  # taller ones are timber cladding
+                found.append((x, 5, y, y + h))
+    return found
+
+
+def _paint(c: Canvas, rects_by_color: dict, kind=0, rand=0.0):
+    """Draw one layer. With a kind, the colours that have a lit version give light."""
+    palette, lit = data()["palette"], data()["litPalette"]
+    for name, rects in rects_by_color.items():
+        up = name.startswith("roof") or name in CATCHES_SNOW
+        albedo = tuple(v / g / (HEMI if up else 1) for v, g in zip(palette[name], GAIN))
+        normal = (ROOF if name.startswith("roof") else UP) if up else FRONT
+        glows = kind if name in lit else 0
+        for x, y, w, h in rects:
+            c.rect(x, y, x + w, y + h, albedo, normal=normal, kind=glows, rand=rand, ecol=tuple(v * GLOW for v in lit.get(name, (0, 0, 0))))
+
+
+def draw(c: Canvas, rng, christmas=False, laundry=0.0, laundry_canvas: Canvas | None = None, buildings=None):
+    """Paint the row. `laundry` is the share of balconies with washing out; it goes on its
+    own canvas (the leaves layer) when there is one, so it sways in the wind."""
+    c.z, c.t = DEPTH, SOLID
+    washing = laundry_canvas if laundry_canvas is not None else c
+    washing.z, washing.t = DEPTH, SOLID
+    for b in houses() if buildings is None else buildings:
+        layers = b["layers"]
+        hang = rng.random() < laundry
+        for layer in data()["drawOrder"]:
+            if layer == "windows":
+                for window in b["windows"]:
+                    # low numbers light early and stay on; there are many windows, so a few
+                    # stay dark even in the evening
+                    _paint(c, window, WINDOW, rng.uniform(0, 0.95))
+            elif layer == "laundry":
+                if hang:
+                    _paint(washing, layers.get(layer, {}))
+            elif layer == "christmas":
+                if christmas:
+                    for name, rects in layers.get(layer, {}).items():
+                        for r in rects:  # each bulb blinks on its own
+                            _paint(c, {name: [r]}, SIGN, ((r[0] * 37) % 45) / 100)
+            else:
+                _paint(c, layers.get(layer, {}), LAMP if layer == "lamp" else 0, 0.5)
+    low = c.depth[GROUND_FLOOR:] == c.depth.dtype.type(DEPTH)
+    c.occ[GROUND_FLOOR:][low] *= GROUND_SHADE
+    c.sun[GROUND_FLOOR:][low] *= GROUND_SHADE

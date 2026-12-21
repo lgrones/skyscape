@@ -16,7 +16,7 @@ from PIL import Image, ImageFilter
 
 from . import astro
 from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, WIRE, Canvas
-from . import figures
+from . import figures, frontrow
 from .scene import Lookout, fireworks, meteor_shower
 from .weather import Weather
 
@@ -763,10 +763,10 @@ def near_mask(c):
 
 
 def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11,
-                  screen=320) -> Layers:
+                  screen=320, houses=None) -> Layers:
     fov = fov or 90 * width / 320
     s = sky_state(when, lat, lon, weather)
-    scene = Lookout(width, height, when, seed, screen)
+    scene = Lookout(width, height, when, seed, screen, detailed=(houses or frontrow.style()) == "detailed")
     view = View(width, height, scene.horizon, fov)
 
     c = Canvas(width, height)

@@ -10,6 +10,7 @@
                                                               art/master.png, edit opens it in Aseprite
                                                               (and shows it, live on every save),
                                                               check marks lone pixels in art/check.png
+  skyscape houses [detailed|simple]                           the front row: hand-drawn, or generated
 """
 
 import argparse
@@ -26,6 +27,7 @@ import numpy as np
 
 from . import apply as wall
 from . import artwork
+from . import frontrow
 from . import weather as wx
 from . import live
 from .render import composite, precip, render_layers, sky_state, to_image
@@ -144,9 +146,10 @@ def show(args, layout):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="skyscape", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status", "debug", "art"])
+    ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status", "debug", "art", "houses"])
     ap.add_argument("scene", nargs="?", help="for debug: next, prev, a scene name, list or off; "
-                                             "for art: original, master, init, edit or check")
+                                             "for art: original, master, init, edit or check; "
+                                             "for houses: detailed or simple")
     ap.add_argument("--at", help="local time, HH:MM or ISO date-time (default now)")
     ap.add_argument("--weather", choices=sorted(wx.PRESETS), help="ignore the real weather")
     ap.add_argument("--lat", type=float)
@@ -179,6 +182,19 @@ def main(argv=None):
         debug(args)
     elif args.command == "art":
         art(args)
+    elif args.command == "houses":
+        houses(args)
+
+
+def houses(args):
+    if not args.scene:
+        print(frontrow.style())
+        return
+    if args.scene not in frontrow.STYLES:
+        raise SystemExit("skyscape houses [detailed | simple]")
+    frontrow.set_style(args.scene)
+    show(args, wall.Layout.detect(scale()))
+    print(f"front row: {args.scene}")
 
 
 def notify(text: str) -> None:

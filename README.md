@@ -10,6 +10,7 @@ skyscape preview --at 16:40 --weather snow -o test.png   # try a moment
 skyscape on       # apply now and keep updating (needs the daemon)
 skyscape off      # stop, restore the previous wallpapers
 skyscape daemon   # started from Hyprland's execs.lua
+skyscape houses simple   # the generated front row instead of the hand-drawn one (detailed)
 ```
 
 Weather presets: clear, fair, cloudy, overcast, fog, drizzle, rain, storm, snow, snowy.
@@ -31,4 +32,4 @@ Weather presets: clear, fair, cloudy, overcast, fog, drizzle, rain, storm, snow,
 ## Layout
 
 `astro.py` sun and moon, `weather.py` Open-Meteo and the station, `canvas.py` paint buffers,
-`town.py` the scene, `render.py` lighting, `apply.py` caelestia hand-off.
+`scene.py` the scene, `frontrow.py` the hand-drawn front houses (`art/front-row.json`), `render.py` lighting, `apply.py` caelestia hand-off.

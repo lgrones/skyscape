@@ -13,6 +13,7 @@ from datetime import datetime
 
 import numpy as np
 
+from . import frontrow
 from .canvas import (
     BEACON, FOLIAGE, FRONT, GLASS, GROUND, LAMP, PEAK, SIGN, SOLID, UP, VENDING, WATER, WINDOW, WIRE, Canvas, norm,
 )
@@ -107,7 +108,7 @@ def scale(c, f):
 
 
 class Lookout:
-    def __init__(self, width: int, height: int, when: datetime, seed: int = 11, screen: int = 320):
+    def __init__(self, width: int, height: int, when: datetime, seed: int = 11, screen: int = 320, detailed: bool = False):
         self.w, self.h = width, height
         self.when = when
         self.month = when.month
@@ -126,6 +127,7 @@ class Lookout:
         self.balconies = []  # (x0, x1, rail y) on the front houses, for laundry
         self.laundry = 0.0  # share of balconies airing laundry or futons (set from the weather)
         self.konbini = None  # (x0, x1) of the convenience store in the front row
+        self.detailed = detailed and frontrow.fits(width, height)  # the hand-drawn front row (frontrow.py)
         self.koinobori = []  # pole tops (x, y) for the live layer's carp streamers
         self.doors = []  # (x, width, top, base) of the front houses' doors, for New Year decorations
         self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
@@ -469,6 +471,9 @@ class Lookout:
                         self.house(Canvas(self.w, self.h), x, hb, bw, hh, s, rng)
                         del self.eaves[ne:], self.balconies[nb:]
                         self.konbini_shop(c, x, hb, bw, s)
+                    elif r == self.rows - 1 and self.detailed:
+                        # hand-drawn below; this one only keeps the layout and the carp poles
+                        self.house(Canvas(self.w, self.h), x, hb, bw, hh, s, rng)
                     else:
                         self.house(c, x, hb, bw, hh, s, rng)
                 else:
@@ -484,6 +489,25 @@ class Lookout:
                 self.sento_chimney(c, round(self.w * 0.64), base, s)
             if r == rail_row:
                 self.railway(c, base, s)
+        if self.detailed:
+            self.front_row(c)
+
+    def front_row(self, c: Canvas):
+        """The hand-drawn houses, in the places of the generated ones."""
+        c.z, c.t = frontrow.DEPTH, SOLID
+        for px_, ptop in self.koinobori:
+            self.carp_pole(c, int(px_), int(ptop) - 3, self.path_y(0))
+        frontrow.draw(c, self.rng(43), self.christmas(), self.laundry, self.leaves)
+        self.eaves, self.doors = frontrow.eaves(), frontrow.doors()
+        self.balconies = []  # their washing is part of the art
+
+    def christmas(self) -> bool:
+        return self.when.month == 12 and self.when.day <= 25
+
+    def carp_pole(self, c: Canvas, x, top, base):
+        c.rect(x, top, x + 1, int(base), (206, 200, 190), normal=side_normal(True))
+        c.px(x, top - 1, (236, 196, 80))
+        c.rect(x - 1, top + 1, x + 2, top + 2, (150, 150, 156))  # the arrow wheel
 
     def apartment(self, c: Canvas, x, base, bw, floors, s, rng, cap):
         """An apartment block, one of four Tokyo kinds so the field isn't all concrete:
@@ -684,9 +708,7 @@ class Lookout:
                 # ball on top (the streamers themselves move in the live layer)
                 px_ = int(x + bw + eave + 1)
                 ptop = int(top - rh - 20)
-                c.rect(px_, ptop, px_ + 1, int(base), (206, 200, 190), normal=side_normal(True))
-                c.px(px_, ptop - 1, (236, 196, 80))
-                c.rect(px_ - 1, ptop + 1, px_ + 2, ptop + 2, (150, 150, 156))  # the arrow wheel
+                self.carp_pole(c, px_, ptop, base)
                 self.koinobori.append((px_ + 0.5, ptop + 3.0))
         for tx in range(int(x + 1), int(x + bw), 3):  # tile rows, faint, inside the roof's outline
             y0 = math.ceil(float(np.interp(tx + 0.5, *edge))) + 1
@@ -783,7 +805,7 @@ class Lookout:
                         col = slips[int(rng.integers(len(slips)))]
                         lc.rect(lx, ly + 1, lx + 1, ly + 3, col)
             lc.t = SOLID
-        if self.when.month == 12 and self.when.day <= 25:
+        if self.christmas() and not self.detailed:  # the detailed houses bring their own
             c.t = SOLID
             colours = [(255, 80, 70), (255, 210, 80), (90, 220, 120), (90, 150, 255)]
             for x0, x1, y, _, z in self.eaves[1::2]:
@@ -792,6 +814,8 @@ class Lookout:
                     col = colours[(x // 2) % len(colours)]
                     c.px(x, y, scale(col, 0.5), kind=SIGN, rand=((x * 37) % 45) / 100, ecol=col)
         if md >= (12, 29) or md <= (1, 7):
+            if self.detailed:
+                c.t, c.z = SOLID, frontrow.DEPTH
             for dx, w, top, base in self.doors[::2]:
                 for side in (int(dx) - 3, int(dx + w) + 1):  # kadomatsu: three bamboo stalks in pine
                     c.rect(side, base - 5, side + 2, base, (80, 140, 70))
@@ -977,7 +1001,8 @@ class Lookout:
 
     def foreground(self, c: Canvas):
         rng = self.rng(4)
-        self.ground_shadow(c)
+        if not self.detailed:  # the detailed houses are drawn down to the ground, to be seen
+            self.ground_shadow(c)
         self.path(c, rng)
         self.railing(c, rng)
         if self.screens >= 3:
