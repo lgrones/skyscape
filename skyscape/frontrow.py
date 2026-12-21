@@ -92,10 +92,56 @@ def _moved(b: dict, dx: int, dy: int) -> dict:
     }
 
 
+def _reroofed(b: dict) -> dict:
+    """The house with its roof rebuilt. In the art every roof has another shape: ends that
+    don't match, one without any slope on the left, edges in uneven steps. Here they are all
+    hip roofs with the same clean slope, two pixels out for one down, on both sides: the left
+    end catches the light, the right one lies in shade. Height and colours stay."""
+    top, bottom = b["ridgeY"], b["eaveY"]
+    left, right = b["wallX"]
+    if left < 20:  # the outermost house goes on behind the balcony
+        left -= 40
+    layers = {name: {k: [r for r in rects if not (k.startswith("roof") and r[1] < bottom)] for k, rects in layer.items()}
+              for name, layer in b["layers"].items()}
+    colour = next(k for k, rects in b["layers"]["structure"].items()
+                  if k.startswith("roof") and any(r[1] < bottom for r in rects)).split(".")[0]
+    tiles = {}
+
+    def put(tone, x, y):
+        if x >= 0:
+            tiles.setdefault(f"{colour}.{tone}", []).append([x, y, 1, 1])
+
+    for y in range(top, bottom):
+        inset, down = 2 * (bottom - 1 - y), y - top
+        x0, x1 = left + inset, right - inset
+        lit, shade = x0 + 2 + down // 2, x1 - 2 - round(down * 0.7)  # where the front slope begins and ends
+        for x in range(x0, x1 + 1):
+            course = down % 2 == 0  # the shadow below a row of tiles, broken by the joints
+            joint = (x + down) % 5 == 0
+            if y == top:
+                tone = "rim" if x < x1 - 1 else "dark"
+            elif x < x0 + 2:
+                tone = "rim"
+            elif x > x1 - 2:
+                tone = "deepest"
+            elif x < lit:
+                tone = "base" if course else "light"
+            elif x > shade:
+                tone = "deepest" if course and not joint else "dark"
+            elif course:
+                tone = "base" if joint else "dark"
+            else:
+                tone = "light" if x < lit + (x1 - x0) // 4 and (x + down) % 5 else "base"
+            put(tone, x, y)
+    layers["structure"] = tiles | {k: tiles.get(k, []) + rects for k, rects in layers["structure"].items()}
+    slope = 2 * (bottom - 1 - top)
+    return b | {"layers": layers, "ridgeX": [max(left + slope, 0), right - slope]}
+
+
 @lru_cache(maxsize=1)
 def houses() -> list[dict]:
     """The houses to draw; the konbini between them is city.konbini."""
-    return [_moved(b, -STORE_WIDTH if b["id"] in MOVED_UP else 0, DROP) for b in data()["buildings"]]
+    return [_reroofed(_moved(b, -STORE_WIDTH if b["id"] in MOVED_UP else 0, DROP)) for b in data()["buildings"]]
 
 
 def eaves() -> list[tuple]:

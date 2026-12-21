@@ -915,6 +915,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         source = np.where(panels[..., None], source * PANEL_BLOOM, source)
         if scene.detailed:
             source = np.where(city.windows(c)[..., None], source * CITY_BLOOM, source)
+            source = np.where(city.lanterns(c)[..., None], 0, source)  # they bring their own glow
         own_glow = scene.detailed and not scene.christmas_tree()  # the drawn tower's schemes bring theirs
         panels |= scene.detailed & city.is_tower(c)  # the glow goes behind it, or its shading washes out
         if own_glow:
@@ -936,6 +937,8 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         bloom = np.where(snow_on(c, weather)[..., None], np.clip(bloom * 1.7, 0, 1), bloom)
         bloom[panels] = 0  # their colours are final: they glow, but stay readable themselves
         out = 1 - (1 - out) * (1 - bloom)
+        if scene.detailed:
+            out = 1 - (1 - out) * (1 - city.lantern_glow(c) * float(on[city.lanterns(c)].max(initial=0)))
         if own_glow:
             lit_up = float(on[city.is_tower(c)].max())
             out = 1 - (1 - out) * (1 - city.tower_glow(c, when) * lit_up)

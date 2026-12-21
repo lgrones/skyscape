@@ -26,7 +26,14 @@ TOWER_DEPTH = DEPTHS["TOWER"]
 # The temple's trees, clumps of leaves (middle x, y, half width, half height) from back to
 # front. In the art they are straight-sided blocks, which read as a green building.
 TEMPLE_TREES = ((364, 131, 5, 4), (357, 134, 5, 4), (361, 139, 7, 5), (355, 142, 5, 4),
-                (393, 130, 5, 4), (400, 134, 5, 4), (396, 139, 7, 5), (403, 142, 4, 3))
+                (391, 135, 3, 5), (393, 130, 5, 4), (400, 134, 5, 4), (396, 139, 7, 5), (403, 142, 4, 3))
+# How much lower the taller small houses stand than in the art, by their left edge
+HOUSE_DROP = {86: 3, 226: 3, 249: 3, 274: 1, 329: 4, 430: 3, 455: 3, 488: 3,
+              563: 1, 595: 3, 618: 3, 783: 6, 848: 4, 943: 2}
+# and how far some move sideways, so that no roof covers the end of the next one
+HOUSE_SHIFT = {455: -2, 488: 2, 618: 2}
+LANTERNS = (370, 385)  # left edges of the temple's paper lanterns, beside its doors
+LANTERN = 0.45  # their erand, which tells them from other lamps
 WINDOW_GLOW = 0.9  # the bloom brightens them again
 LIT_SHARE = 0.8  # so that about 60% of the windows are lit in the evening (render.WINDOW_SHARE)
 STORE_SIGN = 0.7  # erand of the department store's signs, which go out when it closes (render.light_state)
@@ -44,7 +51,21 @@ def data() -> dict:
             for name in [n for n in mark["layers"]["structure"] if n.startswith("lm.green")]:
                 del mark["layers"]["structure"][name]
             mark["layers"]["trees"] = _temple_trees()
+            _hang_lanterns(mark["layers"]["structure"], d)
     _lower_catenary(d["objects"]["catenary"]["rects"])
+    for plane in d["planes"]:
+        for b in plane["buildings"]:
+            if _is_house(b):
+                _deepen_house(b, d["palette"])
+        # the art goes from the middle outwards, whatever the size: bigger buildings and trees
+        # cut off the ends of the small houses' roofs. The houses stand in front now.
+        plane["buildings"].sort(key=lambda b: 2 if _is_house(b) else _is_tree(b))
+        if plane["id"] == "near":
+            # the buildings behind end at row 136: a hedge closes the gaps below that
+            plane["buildings"][:0] = [
+                {"x": x, "w": 40, "topY": 135, "windows": [],
+                 "rects": {"green.base": [[x, 135, 40, 2]], "green.deep": [[x, 137, 40, 14]]}}
+                for x in range(0, d["canvas"][0], 40)]
     return d
 
 
@@ -75,6 +96,112 @@ def _temple_trees() -> dict:
     for (x, y), tone in leaves.items():
         out.setdefault("lm.green." + tone, []).append([x, y, 1, 1])
     return out
+
+
+def _hang_lanterns(structure: dict, d: dict):
+    """Two red paper lanterns under the temple's eaves, alight from dusk to dawn, and a stone
+    base: in the art the building behind shows below the temple."""
+    d["palette"] |= {"lantern.rim": (52, 40, 48), "lantern.light": (214, 88, 66), "lantern.base": (176, 56, 50)}
+    d["litPalette"] |= {"lantern.light": (255, 216, 142), "lantern.base": (255, 142, 78)}
+    structure |= {"concrete.light": [[366, 142, 25, 1]], "concrete.shade": [[366, 143, 25, 8]],
+                  "lantern.rim": [], "lantern.base": [], "lantern.light": []}
+    for x in LANTERNS:
+        structure["lantern.rim"] += [[x, 131, 2, 1], [x, 136, 2, 1]]
+        structure["lantern.base"].append([x + 1, 132, 1, 4])
+        structure["lantern.light"].append([x, 132, 1, 4])
+
+
+def lanterns(c: Canvas) -> np.ndarray:
+    return (c.ekind == LAMP) & np.isclose(c.erand, LANTERN)
+
+
+def lantern_glow(c: Canvas) -> np.ndarray:
+    """Warm light of the lanterns on the temple's front and steps. The roof keeps it in: as
+    round halos in the dark the two would look like a pair of eyes."""
+    out = np.zeros((c.h, c.w, 3), np.float32)
+    x0, x1, y0, y1 = 364, 393, 130, 143
+    ys, xs = np.mgrid[y0:y1, x0:x1]
+    far = np.min([np.hypot(xs - x - 0.5, (ys - 134) * 0.7) for x in LANTERNS], axis=0)
+    strength = np.select([far <= 3.2, far <= 5.6], [0.32, 0.2], 0.12)
+    temple = np.isclose(c.depth[y0:y1, x0:x1], DEPTHS["landmarksNear"]) & (xs > 367) & (xs < 389)
+    strength = strength * (temple & ~lanterns(c)[y0:y1, x0:x1])
+    out[y0:y1, x0:x1] = strength[..., None] * np.array([1.0, 0.6, 0.32])
+    return out
+
+
+def _is_house(b: dict) -> bool:
+    return any(name.startswith("tile.") for name in b["rects"])
+
+
+def _is_tree(b: dict) -> bool:
+    return all(name.startswith("green.") for name in b["rects"])
+
+
+def _deepen_house(b: dict, palette: dict):
+    """Redraw a small house at the depth of the bigger buildings around it. In the art its side
+    wall is 0 to 3 px wide and the roof one flat colour. Like the others it shows the side that
+    faces the middle of the panorama: the right one, in shade, or the left one, lit."""
+    drop = HOUSE_DROP.get(b["x"], 0)
+    b["topY"] += drop
+    b["x"] += HOUSE_SHIFT.get(b["x"], 0)
+    for window in b["windows"]:
+        window[1] += drop + 1  # the roof is a row higher than in the art
+    x, w, top = b["x"], b["w"], b["topY"]
+    tile = next(n for n in b["rects"] if n.startswith("tile."))
+    wall = next(n for n in b["rects"] if n.endswith(".base")).split(".")[0]
+    right = x + w / 2 < 480
+    side = 5 if w >= 20 else 4
+
+    def tone(name, factor, new):
+        palette[new] = tuple(min(255, v * factor) for v in palette[name])
+        return new
+
+    course = tone(tile, 0.86, tile + ".course")
+    hip = tone(tile, 0.72, tile + ".shade") if right else tone(tile, 1.2, tile + ".lit")
+    flank = f"{wall}.shade" if right else f"{wall}.lit"
+    eave = tone(f"{wall}.base", 0.8, wall + ".eave")
+    flank_eave = tone(flank, 0.8, flank + ".eave")
+    out = {}
+
+    def put(name, x0, y0, w0, h0):
+        if w0 > 0 and x0 + w0 > 0:  # the outermost house starts left of the picture
+            out.setdefault(name, []).append([x0, y0, w0, h0])
+
+    corner = x + w - 1 - side if right else x + 1 + side  # first column of the side / of the front
+    # a gentle slope and a short ridge: the art's steep roofs with a wide flat top look sawn off
+    slope = 7 if w >= 20 else 5
+    end = x + w - slope if right else x + slope  # where the ridge ends and the hip runs down from
+    put("metal.light", x + slope, top, w - 2 * slope, 1)
+    for k in range(5):
+        inset = round(slope * (4 - k) / 5)
+        y, x0, x1 = top + 1 + k, x + 1 + inset, x + w - inset
+        put("metal.light", x0 - 1, y, 1, 1)
+        edge = round(end + (corner - end) * (k + 1) / 6)
+        if right:
+            put(tile, x0, y, edge - x0, 1)
+            put(hip, edge, y, x1 - edge, 1)
+        else:
+            put(hip, x0, y, edge - x0, 1)
+            put(tile, edge, y, x1 - edge, 1)
+        if k % 2:  # rows of tiles
+            a, z = (x0 + 1, edge) if right else (edge + 1, x1)
+            for i in range(a + k // 2 * 2, z, 4):
+                put(course, i, y, min(3, z - i), 1)
+    put("metal.deep", x, top + 6, w, 1)
+    front, back = (x + 1, corner) if right else (corner, x + w - 1)
+    wall_top, bottom = top + 7, 151
+    put(f"{wall}.base", front, wall_top, back - front, bottom - wall_top)
+    put(f"{wall}.light" if right else f"{wall}.line", front, wall_top, 1, bottom - wall_top)
+    side_x = corner if right else x + 1
+    put(flank, side_x, wall_top, side, bottom - wall_top)
+    put(eave, front, wall_top, back - front, 1)
+    put(flank_eave, side_x, wall_top, side, 1)
+    n = len(b["windows"])
+    for i, window in enumerate(b["windows"]):
+        window[0] = front + round((back - front - 3 * n) * (i + 1) / (n + 1)) + 3 * i
+        put("window", *window)
+        put(f"{wall}.light", window[0], window[1] + window[3], window[2], 1)  # the sill
+    b["rects"] = out
 
 
 def _lower_catenary(rects: dict):
@@ -203,8 +330,9 @@ def draw(c: Canvas, when: datetime, snowy: bool = False, christmas_light=None):
         if lit.any():
             c.ekind[lit], c.erand[lit] = SIGN, STORE_SIGN
             c.ecol[lit] = s.lit[lit] / 255 / 1.15
-            face = lit & (s.lit == data()["litPalette"]["lm.clock.face"]).all(-1)
-            c.ekind[face], c.erand[face] = LAMP, 0.5  # all night
+            for name in ("lm.clock.face", "lantern.light", "lantern.base"):
+                burning = lit & (s.lit == data()["litPalette"][name]).all(-1)
+                c.ekind[burning], c.erand[burning] = LAMP, LANTERN if name.startswith("lantern") else 0.5  # all night
         if step == "TOWER":
             _light_tower(c, when, christmas_light)
 
