@@ -386,17 +386,34 @@ def cat_sit(kind="calico", tail: float = 0.0, look: int = 0, ear: bool = False) 
     return c
 
 
+SKIN_SOFT = 0.6  # how much of the sunny side's light a face turned from the sun still gets
+
+
+def _skin(c: Canvas) -> np.ndarray:
+    alb = np.round(c.alb * 255)
+    return np.any([np.all(np.abs(alb - tone) < 1.5, axis=2) for tone in (SKIN, SKIN_DARK, BLUSH)], axis=0)
+
+
 def lit(c: Canvas, L, rim: float = 0.5):
     """Shade a figure for the moment L: (h, w, 4) in 0..1. The outline is softer than on the
-    houses and skips one-pixel parts (tails, legs), which are nothing but edge."""
+    houses and skips one-pixel parts (tails, legs), which are nothing but edge. A face is
+    only a few pixels, so in full shade it turned plain grey: skin is shaded softly and
+    keeps its warmth, and the dark outline leaves it out."""
     from .render import apply_rim, mix, rim_edges, shade  # render imports the scene, not this
     own = c.tag != SKY
     col, _, _, _ = shade(c, L)
+    skin = _skin(c) & own
+    if skin.any():
+        nrm = c.nrm.copy()
+        c.nrm[skin, 0] = np.abs(nrm[skin, 0]) * (1 if L.sun_dir[0] > 0 else -1)
+        sunny = shade(c, L)[0]
+        c.nrm[:] = nrm
+        col[skin] = mix(col[skin], sunny[skin], SKIN_SOFT)
     left = np.zeros_like(own)
     right = np.zeros_like(own)
     left[:, 1:], right[:, :-1] = own[:, :-1], own[:, 1:]
     sun_edge, dark_edge = rim_edges(c.depth, c.tag, own & (left | right), L)
-    col = mix(col, apply_rim(col, sun_edge, dark_edge, L), rim)
+    col = mix(col, apply_rim(col, sun_edge, dark_edge & ~skin, L), rim)
     return np.dstack([np.clip(col, 0, 1) * own[..., None], own.astype(np.float32)])
 
 
