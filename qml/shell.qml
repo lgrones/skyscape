@@ -35,7 +35,12 @@ ShellRoot {
         interval: 1000 / root.fps
         running: true
         repeat: true
-        onTriggered: root.now = Date.now() / 1000
+        // whole ticks, so that what falls a pixel per tick never skips or repeats one; back to
+        // the wall clock when more than a tick away from it
+        onTriggered: {
+            const wall = Date.now() / 1000, next = root.now + 1 / root.fps;
+            root.now = Math.abs(wall - next) < 1 / root.fps ? next : Math.round(wall * root.fps) / root.fps;
+        }
     }
 
     Visitors {

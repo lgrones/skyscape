@@ -78,5 +78,5 @@ ShaderEffect {
 
     // Qt caches the compiled shader by URL for as long as the process lives, also
     // across config reloads: raise v with every recompile, or the old one stays
-    fragmentShader: Qt.resolvedUrl("skyscape.frag.qsb?v=6")
+    fragmentShader: Qt.resolvedUrl("skyscape.frag.qsb?v=7")
 }

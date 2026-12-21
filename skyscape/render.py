@@ -428,6 +428,7 @@ def draw_clouds(c: Canvas, view: View, s: Sky, when: datetime, seed):
     rng = np.random.default_rng([seed, when.year, when.timetuple().tm_yday])
     drift = cloud_speed(s.weather) * when.timestamp() / 3600
     c.z, c.t = 1.0, CLOUD
+    rain_clouds(c, view, s, when, seed, drift)
     pool = int(4 + view.w / 40)
     count = int(round(cover / 100 * pool))
     heap_share = 0.45 if when.month in (5, 6, 7, 8, 9) else 0.15
@@ -459,6 +460,38 @@ def draw_clouds(c: Canvas, view: View, s: Sky, when: datetime, seed):
                 c.blob(px + shift, py, rx, ry, (255, 255, 255), rng, ragged=ragged, flat_below=base)
     thunderheads(c, view, s, when, seed, drift)
     c.t = SKY
+
+
+def rain_clouds(c: Canvas, view: View, s: Sky, when: datetime, seed, drift):
+    """What the rain and snow fall from: broad dark banks behind the ordinary clouds, the
+    heavier the fall the more of them, until they close over the upper sky. Their own random
+    stream, and always all rolled, so clouds come and go one by one and none jumps."""
+    w = s.weather
+    wet = w.intensity * float(np.clip((w.cloud_cover - 50) / 40, 0, 1))  # a shower in sunshine has few
+    if wet <= 0:
+        return
+    rng = np.random.default_rng([seed, when.year, when.timetuple().tm_yday, 78])
+    pool = int(view.w / 12)
+    for i in range(pool):
+        x0, u = rng.uniform(0, c.w), rng.uniform(0, 1)
+        base = view.horizon * (0.08 + 0.62 * u**1.5)  # most of them high up
+        size = rng.uniform(0.8, 1.2) * (1.5 - 0.9 * u)
+        length = rng.uniform(90, 190) * size
+        tone = (170, 195, 220)[rng.integers(3)]
+        blobs = np.random.default_rng(rng.integers(2**32))
+        if i >= round(pool * wet):
+            continue
+        cx = (x0 + drift) % c.w
+        puffs = []
+        for _ in range(int(10 + length / 4)):
+            v = blobs.uniform(-0.5, 0.5)
+            r = blobs.uniform(4, 9) * size * (1.25 - abs(v) * 1.5)
+            puffs.append((cx + v * length, base - r * 0.7, r * 1.7, r))
+        state = blobs.bit_generator.state
+        for shift in (-c.w, 0, c.w):
+            blobs.bit_generator.state = state
+            for px, py, rx, ry in puffs:
+                c.blob(px + shift, py, rx, ry, (tone * 0.96, tone * 0.99, tone * 1.05), blobs, ragged=0.3, flat_below=base)
 
 
 def thunderheads(c: Canvas, view: View, s: Sky, when: datetime, seed, drift):
@@ -520,13 +553,16 @@ def shade_clouds(c: Canvas, s: Sky) -> np.ndarray:
     lit_c = mix(lit_c, np.full(3, float(lum(lit_c)) * 0.85, np.float32), grey)
     if weather.rain or weather.snow:
         dark_c, lit_c = dark_c * (0.8 - 0.15 * weather.intensity), lit_c * (0.85 - 0.15 * weather.intensity)
-    out[cloud_px, :3] = mix(dark_c, lit_c, q[cloud_px][..., None]) * s.dim()
+    out[cloud_px, :3] = mix(dark_c, lit_c, q[cloud_px][..., None]) * s.dim() * c.alb[cloud_px]
     out[cloud_px, 3] = 1
     return out
 
 
 def street_lamps(c: Canvas) -> np.ndarray:
     return (c.ekind == LAMP) & np.isclose(c.erand, poles.STREET)
+
+
+MACHINE_BLOOM = 0.55  # the drawn drinks machine is one bright panel: at full strength it drowns its frame
 
 
 def shaped_vending(c: Canvas) -> np.ndarray:
@@ -858,9 +894,10 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     out = light_rays(out, c, view, s)
     no_glow = out.copy()  # the sky before the glow, for the live layer to put clouds on
     if s.darkness > 0.05:
-        # the street lamps and the drinks machine bring their own light, drawn as shapes
-        shaped = street_lamps(c) | shaped_vending(c)
-        e8 = Image.fromarray((np.clip(np.where(shaped[..., None], 0, emit), 0, 1) * 255).astype(np.uint8))
+        # the street lamps bring their own light, drawn as shapes
+        source = np.where(street_lamps(c)[..., None], 0, emit)
+        source = np.where(shaped_vending(c)[..., None], source * MACHINE_BLOOM, source)
+        e8 = Image.fromarray((np.clip(source, 0, 1) * 255).astype(np.uint8))
         near = np.asarray(e8.filter(ImageFilter.GaussianBlur(1)), np.float32) / 255
         far = np.asarray(e8.filter(ImageFilter.GaussianBlur(3)), np.float32) / 255
         # and a wide soft halo: big or close lights (house windows, the vending machine,
@@ -875,6 +912,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         bloom = steps(np.clip(amount * s.darkness - 0.05, 0, 1), 6)[..., None] * hue
         # white ground catches more of it: warm snow under a lit window
         bloom = np.where(snow_on(c, weather)[..., None], np.clip(bloom * 1.7, 0, 1), bloom)
+        bloom[shaped_vending(c)] = 0  # the drawn drinks glow, but stay readable themselves
         out = 1 - (1 - out) * (1 - bloom)
     rl, rs = rim_edges(c.depth, c.tag, near_mask(c), L)
     out = apply_rim(out, rl, rs, L)

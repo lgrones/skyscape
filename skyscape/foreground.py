@@ -18,7 +18,7 @@ DATA = Path(__file__).resolve().parent.parent / "art" / "foreground.json"
 FENCE_DEPTH, HOUSE_DEPTH, PROP_DEPTH = 0.06, 0.055, 0.045
 DEPTHS = {"fence": FENCE_DEPTH, "house": HOUSE_DEPTH, "bins": PROP_DEPTH, "vending": PROP_DEPTH}
 RAIL = 150  # top row of the fence, where the cat sits
-SHAPED = 0.8  # erand of lights that bring their own drawn light and take no bloom, as poles.STREET
+SHAPED = 0.8  # erand of the drinks machine's display: its colours are final, no bloom on top of them
 # erand of the house's windows: someone is home downstairs all evening, upstairs only for a while
 WINDOWS = {"windowLower": 0.05, "windowUpper": 0.4}
 WINDOW_GLOW = 0.58  # they are large, and the bloom adds up: brighter, the curtains wash out

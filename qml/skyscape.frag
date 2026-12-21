@@ -85,7 +85,7 @@ float sparkle(vec2 p, float tick) {
     return fract(sin(mod(dot(q, vec2(12.9898, 78.233)), 6.2831853)) * 43758.5453);
 }
 
-// streaks or flakes falling along slanted columns; returns coverage 0..1
+// streaks falling along slanted columns; returns coverage 0..1
 float fall(vec2 p, float speed, float lean, float cell, float len, float density, float seed) {
     float col = floor(p.x - lean * p.y);
     float v = floor(p.y - speed * time);
@@ -94,6 +94,26 @@ float fall(vec2 p, float speed, float lean, float cell, float len, float density
     float present = step(hash(vec2(col + seed * 7.0, c)), density);
     float within = v - c * cell - start;
     return present * step(0.0, within) * step(within, len - 0.5);
+}
+
+// snowflakes of size x size px, at most one per cell. Each drifts from side to side on a path
+// of its own that depends on how far it has fallen, so it only ever moves when it steps down.
+// speed: px per second, a divisor of the 20 fps clock (shell.qml), or the steps are uneven.
+float flakes(vec2 p, float speed, float size, vec2 cell, float wander, float bend, float density, float seed) {
+    float lean = 0.12 * slant;
+    float fallen = floor(speed * time + 0.25);  // off the whole numbers, where rounding would flicker
+    float row = floor((p.y - fallen) / cell.y);
+    float lane = floor((p.x - lean * p.y) / cell.x);
+    for (int i = -1; i <= 1; i++) {
+        vec2 id = vec2(lane + float(i), row);
+        if (sparkle(id, seed) >= density) continue;
+        float top = row * cell.y + floor(sparkle(id, seed + 1.0) * (cell.y - size + 1.0)) + fallen;
+        float path = wander * sin(top * bend + 6.2831853 * sparkle(id, seed + 2.0));
+        float left = floor((id.x + sparkle(id, seed + 3.0)) * cell.x + lean * top + path);
+        vec2 d = floor(p) - vec2(left, top);
+        if (min(d.x, d.y) > -0.5 && max(d.x, d.y) < size - 0.5) return 1.0;
+    }
+    return 0.0;
 }
 
 // a flock now and then: 4-9 birds in a loose group crossing the whole panorama,
@@ -587,10 +607,8 @@ void main() {
     }
     if (snow > 0.0) {
         vec3 sc = vec3(0.96, 0.97, 1.0);
-        float sway = 1.5 * sin(time * 0.9 + floor(p.y / 40.0));
-        float far = fall(p + vec2(sway, 0.0), 12.0, 0.08 * slant, 22.0, 1.0, 0.3 * snow, 2.0);
-        vec2 q = floor((p + vec2(sway * 1.6, 0.0)) / 2.0);
-        float near = fall(q, 11.0, 0.1 * slant, 20.0, 1.0, 0.12 * snow, 9.0);
+        float far = flakes(p, 10.0, 1.0, vec2(4.0, 18.0), 2.0, 0.12, 0.98 * snow, 2.0);
+        float near = flakes(p, 20.0, 2.0, vec2(12.0, 40.0), 4.0, 0.07, 0.72 * snow, 9.0);
         col = mix(col, sc, max(far * 0.75, near * 0.9));
     }
 

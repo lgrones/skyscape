@@ -391,7 +391,8 @@ class Lookout:
         night = {red: (255, 132, 58), white: (255, 204, 140), core: (214, 96, 40)}
         md = (self.when.month, self.when.day)
         if (7, 7) <= md <= (10, 1) and md not in ((10, 1),):  # the summer landmark light: white
-            night = {red: (255, 244, 226), white: (255, 255, 248), core: (214, 208, 196)}
+            # but on red paint, which shows through: all white it's a blank shape
+            night = {red: (226, 112, 84), white: (226, 234, 250), core: (150, 66, 54)}
         if (10, 1) <= md <= (10, 3):  # Pink Ribbon
             night = {red: (255, 120, 176), white: (255, 196, 222), core: (214, 84, 140)}
         xmas = (11, 17) <= md <= (12, 25)  # the Christmas tree lighting (dates of 2025)
