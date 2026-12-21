@@ -35,6 +35,10 @@ SUMMER_ZENITH = (22, 88, 214)
 SUMMER_HORIZ = (240, 234, 214)  # hot, hazy, almost white
 SUMMER_SUN = (255, 234, 190)
 AMB = [0.17, 0.17, 0.24, 0.52, 0.74, 0.74, 0.66, 0.56, 0.48, 0.48]  # sky light strength
+# the same under full overcast: by day it stands in for the hidden sun, but with no glow left
+# in the sky it falls steadily through dusk, where a clear sky stays bright well past sunset
+AMB_OVERCAST = [0.23, 0.23, 0.25, 0.3, 0.4, 0.52, 0.6, 0.66, 0.65, 0.65]
+OVERCAST_DIM = [1, 1, 1, 0.6, 0.6, 0.72, 0.85, 1, 1, 1]  # and how bright the sky itself is, against a clear one
 CLOUD_LIT = [(46, 52, 84), (46, 52, 84), (62, 66, 108), (150, 120, 168), (250, 160, 136), (255, 178, 124),
              (255, 206, 160), (255, 232, 204), (255, 255, 255), (255, 255, 255)]
 CLOUD_DARK = [(24, 30, 56), (24, 30, 56), (34, 42, 80), (76, 74, 128), (130, 96, 142), (150, 110, 150),
@@ -92,6 +96,10 @@ class Sky:
 
     def horiz(self):
         return mix(key(HORIZ, self.sun.elevation), np.array(SUMMER_HORIZ, np.float32) / 255, self.summer)
+
+    def dim(self):
+        """How much clouds darken the sky around sunset and sunrise."""
+        return mix(1.0, key(OVERCAST_DIM, self.sun.elevation), self.cloudiness)
 
     def sun_col(self):
         return mix(key(SUN, self.sun.elevation), np.array(SUMMER_SUN, np.float32) / 255, self.summer)
@@ -157,7 +165,7 @@ def paint_sky(view: View, s: Sky, when: datetime, seed, star_mask=None):
     img = mix(zen, hor, t[..., None])
     img = 1 - (1 - img) * (1 - glow * g[..., None])
     grey = lum(img)[..., None] * np.array([0.92, 0.95, 1.0], np.float32)
-    img = mix(img, grey * (0.95 - 0.2 * s.weather.intensity), 0.8 * s.cloudiness)
+    img = mix(img, grey * (0.95 - 0.2 * s.weather.intensity), 0.8 * s.cloudiness) * s.dim()
     city = np.array([0.2, 0.14, 0.13], np.float32) * s.cloudiness * s.darkness
     img = img + city * (0.3 + 0.7 * t[..., None])
     stars(img, view, s, when, seed, star_mask)
@@ -512,7 +520,7 @@ def shade_clouds(c: Canvas, s: Sky) -> np.ndarray:
     lit_c = mix(lit_c, np.full(3, float(lum(lit_c)) * 0.85, np.float32), grey)
     if weather.rain or weather.snow:
         dark_c, lit_c = dark_c * (0.8 - 0.15 * weather.intensity), lit_c * (0.85 - 0.15 * weather.intensity)
-    out[cloud_px, :3] = mix(dark_c, lit_c, q[cloud_px][..., None])
+    out[cloud_px, :3] = mix(dark_c, lit_c, q[cloud_px][..., None]) * s.dim()
     out[cloud_px, 3] = 1
     return out
 
@@ -549,7 +557,7 @@ class Light:
 
 def light_for(s: Sky, sky: np.ndarray, horizon: int) -> Light:
     weather, el = s.weather, s.sun.elevation
-    amb_strength = key(AMB, el) * (1 + 0.35 * s.cloudiness)
+    amb_strength = mix(key(AMB, el), key(AMB_OVERCAST, el), s.cloudiness)
     sky_light = mix(s.zenith(), s.horiz(), 0.35)
     sky_light = sky_light / max(1e-3, float(sky_light.max())) * amb_strength
     sky_light = mix(sky_light, np.full(3, float(lum(sky_light)), np.float32), 0.6 * s.cloudiness)
