@@ -61,6 +61,9 @@ ShaderEffect {
     property vector4d issA: issP.length === 8 ? Qt.vector4d(issP[0], issP[1], issP[2], issP[3]) : Qt.vector4d(0, -1, 0, 0)
     property vector4d issB: issP.length === 8 ? Qt.vector4d(issP[4], issP[5], issP[6], issP[7]) : Qt.vector4d(0, 0, 0, 0)
     property var figures: layers.figures
+    property var lamps: layers.lamps
+    property real lampsFrom: manifest?.lamps_from ?? -1000
+    property real lampsX: manifest?.lamps_x ?? 0
     property point sheetSize: Qt.point(manifest?.sheet_width ?? 1, manifest?.sheet_height ?? 1)
     property point cellSize: Qt.point(manifest?.figures?.cell?.[0] ?? 1, manifest?.figures?.cell?.[1] ?? 1)
     property vector4d girl: visitors.girl
@@ -75,5 +78,5 @@ ShaderEffect {
 
     // Qt caches the compiled shader by URL for as long as the process lives, also
     // across config reloads: raise v with every recompile, or the old one stays
-    fragmentShader: Qt.resolvedUrl("skyscape.frag.qsb?v=4")
+    fragmentShader: Qt.resolvedUrl("skyscape.frag.qsb?v=6")
 }

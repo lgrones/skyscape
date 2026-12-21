@@ -13,7 +13,9 @@ from datetime import datetime
 
 import numpy as np
 
+from . import foreground as props
 from . import frontrow, gardentrees
+from . import poles as street
 from .canvas import (
     BEACON, FOLIAGE, FRONT, GLASS, GROUND, LAMP, PEAK, SIGN, SOLID, UP, VENDING, WATER, WINDOW, WIRE, Canvas, norm,
 )
@@ -154,6 +156,10 @@ class Lookout:
         y = self.path_y(x)
         return y - 1.1 * self.ppm(y)
 
+
+    def rail_top(self) -> int:
+        """The railing's top row, where the cat sits."""
+        return props.RAIL if self.detailed else int(round(self.rail_y(0))) - 1
 
     def row_base(self, r):
         return round(lerp(self.horizon + 1, self.h * 0.92, (r / (self.rows - 1)) ** 2.0))
@@ -1068,16 +1074,27 @@ class Lookout:
         if not self.detailed:  # the detailed houses are drawn down to the ground, to be seen
             self.ground_shadow(c)
         self.path(c, rng)
-        self.railing(c, rng)
+        if self.detailed:
+            props.draw(c, "fence", self.snowy)
+            self.grass(c, rng)
+        else:
+            self.grass(c, rng)
+            self.railing(c, rng)
         if self.screens >= 3:
             poles = [int(self.w * 0.112), int(self.w * 0.905)]
         else:
             poles = [int(self.w * 0.18), int(self.w * 0.86)]
-        self.corner_house(c)
-        self.bin(c, int(self.screen * 0.11), rng)
-        self.vending(c, int(self.screen * 0.17), rng)
-        anchors = [self.utility_pole(c, x) for x in poles]
-        self.wires(c, anchors)
+        if self.detailed:
+            props.draw(c, "house", self.snowy)
+            self.eaves.append(props.eave())  # the nearest house: longer icicles
+            self.wires(c, street.draw(c, self.snowy))
+            props.draw(c, "bins", self.snowy)
+            props.draw(c, "vending", self.snowy)
+        else:
+            self.corner_house(c)
+            self.bin(c, int(self.screen * 0.11), rng)
+            self.vending(c, int(self.screen * 0.17), rng)
+            self.wires(c, [self.utility_pole(c, x) for x in poles])
         if obon(self.when):
             self.lanterns(c, poles)
 
@@ -1183,9 +1200,13 @@ class Lookout:
             srng = self.rng(41)
             for _ in range(int(w * 0.15)):
                 c.px(srng.uniform(0, w), srng.uniform(top + 2, h), scatter[srng.integers(len(scatter))], normal=UP)
-        c.t = FOLIAGE
+
+    def grass(self, c: Canvas, rng):
+        """Tufts along the curb."""
+        top = self.path_y(0)
+        c.t, c.z = FOLIAGE, 0.04
         green = [(70, 112, 62), (58, 98, 56), (88, 126, 70)]
-        for x in range(w):
+        for x in range(self.w):
             if rng.random() < 0.12:
                 c.rect(x, top - rng.integers(1, 3), x + 1, top + 1, green[rng.integers(3)], normal=UP)
         c.t = SOLID
@@ -1313,7 +1334,7 @@ class Lookout:
         c.t = WIRE
         wire = (36, 34, 40)
         anchors = sorted(anchors, key=lambda a: a[0][0])
-        pole = (c.depth == 0.08) & (c.tag == SOLID)  # the poles, arms and transformers
+        pole = np.isclose(c.depth, street.DEPTH if self.detailed else 0.08) & (c.tag == SOLID)  # the poles, arms and transformers
         keep = {k: getattr(c, k)[pole].copy() for k in ("alb", "nrm", "depth", "occ", "tag", "ekind", "erand", "ecol")}
         for j in range(2):
             pts = [a[j] for a in anchors]

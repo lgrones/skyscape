@@ -47,6 +47,8 @@ def export(layers: Layers, folder: Path) -> dict:
     _png(layers.train, folder / "train.png", "RGBA")
     sheet = layers.figures if layers.figures is not None else np.zeros((1, 1, 4), np.float32)
     _png(sheet, folder / "figures.png", "RGBA")
+    lamps = layers.lamps if layers.lamps is not None else np.zeros((1, 1, 3), np.float32)
+    _png(lamps, folder / "lamps.png", "RGB")
     h, w = layers.base.shape[:2]
     return {
         "dir": str(folder),
@@ -61,11 +63,24 @@ def export(layers: Layers, folder: Path) -> dict:
     }
 
 
+def _lamps_from(lamps_on: bool) -> float:
+    """Seconds after this render at which the street lamps come on: soon, when the last render
+    still had them off, or long ago. So they flicker on at dusk and not at every restart."""
+    try:
+        last = json.loads(MANIFEST.read_text())
+    except (OSError, ValueError):
+        return -1000.0
+    dusk = lamps_on and not last.get("lamps_on", True) and time.time() - last.get("rendered_at", 0) < 1800
+    return 3.0 if dusk else -1000.0
+
+
 def write(layers: Layers, layout: Layout, scale: int) -> None:
     LIVE.mkdir(parents=True, exist_ok=True)
     folder = LIVE / (time.strftime("%Y%m%d%H%M%S") + f"{time.time() % 1:.3f}"[2:])
     folder.mkdir()
-    manifest = export(layers, folder) | {
+    manifest = export(layers, folder)
+    manifest |= {
+        "lamps_from": _lamps_from(manifest.get("lamps_on", False)),
         "scale": scale,
         "monitors": {name: [x // scale, mw // scale] for name, x, mw in layout.monitors},
         "rendered_at": time.time(),

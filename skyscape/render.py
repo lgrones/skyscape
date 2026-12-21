@@ -16,7 +16,7 @@ from PIL import Image, ImageFilter
 
 from . import astro
 from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, TWIG, VENDING, WATER, WINDOW, WIRE, Canvas
-from . import figures, frontrow
+from . import figures, foreground, frontrow, poles
 from .scene import Lookout, fireworks, meteor_shower
 from .weather import Weather
 
@@ -525,6 +525,14 @@ def shade_clouds(c: Canvas, s: Sky) -> np.ndarray:
     return out
 
 
+def street_lamps(c: Canvas) -> np.ndarray:
+    return (c.ekind == LAMP) & np.isclose(c.erand, poles.STREET)
+
+
+def shaped_vending(c: Canvas) -> np.ndarray:
+    return (c.ekind == VENDING) & np.isclose(c.erand, foreground.SHAPED)
+
+
 def light_state(c: Canvas, s: Sky):
     hour, dark = s.hour, s.darkness
     share = float(np.interp(hour, WINDOW_HOURS, WINDOW_SHARE))
@@ -533,7 +541,9 @@ def light_state(c: Canvas, s: Sky):
     out = np.zeros(k.shape, np.float32)
     out[(k == WINDOW) & (r < share)] = night_on
     out[(k == LAMP) & (r < 0.85)] = night_on
+    out[street_lamps(c)] = float(night_on > 0.5)  # on or off, with the porch lamps
     out[k == VENDING] = 0.3 + 0.7 * dark
+    out[shaped_vending(c)] = night_on  # the drawn machine: from dusk to dawn, by day it's as painted
     out[(k == SIGN) & (r < 0.8)] = night_on * (1.0 if (hour >= 16 or hour < 2) else 0.0)
     out[k == BEACON] = night_on
     return out
@@ -771,10 +781,12 @@ class Layers:
     train: np.ndarray  # (th, tw, 4) the train sprite, run along the viaduct live
     params: dict
     figures: np.ndarray | None = None  # sprite sheet of the passers-by (figures.sheet)
+    lamps: np.ndarray | None = None  # (h, w, 3) light of street lamps and drinks machine, screened over everything; None when off
 
 
 RIM_NEAR = (0.03, 0.31)  # depths that get the rim: the front houses, trees and props
-RIM_SKIP = (0.04, 0.06)  # the path and its grass, and the fence: too thin or flat for an outline
+# the path and its grass, and the fence: too thin or flat for an outline; the drawn things have one
+RIM_SKIP = (0.04, foreground.FENCE_DEPTH, foreground.HOUSE_DEPTH, foreground.PROP_DEPTH, poles.DEPTH)
 
 
 def rim_edges(depth, tag, own, L):
@@ -812,7 +824,7 @@ def apply_rim(col, lit, shade, L):
 
 def near_mask(c):
     return ((c.depth > RIM_NEAR[0]) & (c.depth <= RIM_NEAR[1]) & (c.tag != WIRE) & (c.tag != GROUND)
-            & ~np.isclose(c.depth, RIM_SKIP[0]) & ~np.isclose(c.depth, RIM_SKIP[1]) & (c.tag != SKY))
+            & ~np.any([np.isclose(c.depth, z) for z in RIM_SKIP], axis=0) & (c.tag != SKY))
 
 
 def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11,
@@ -846,7 +858,9 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     out = light_rays(out, c, view, s)
     no_glow = out.copy()  # the sky before the glow, for the live layer to put clouds on
     if s.darkness > 0.05:
-        e8 = Image.fromarray((np.clip(emit, 0, 1) * 255).astype(np.uint8))
+        # the street lamps and the drinks machine bring their own light, drawn as shapes
+        shaped = street_lamps(c) | shaped_vending(c)
+        e8 = Image.fromarray((np.clip(np.where(shaped[..., None], 0, emit), 0, 1) * 255).astype(np.uint8))
         near = np.asarray(e8.filter(ImageFilter.GaussianBlur(1)), np.float32) / 255
         far = np.asarray(e8.filter(ImageFilter.GaussianBlur(3)), np.float32) / 255
         # and a wide soft halo: big or close lights (house windows, the vending machine,
@@ -958,10 +972,17 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     # drifting behind the tower would hide its halo
     alt = np.where(sky_px[..., None], no_glow, alt)
     result = Layers(base, clouds, leaf_rgba, fx, np.clip(alt, 0, 1), train, params, figures.sheet(L))
-    rail = int(round(scene.rail_y(0))) - 1
+    params["lamps_on"] = bool((on[street_lamps(c)] > 0.5).any())
+    params["lamps_x"] = poles.light_starts()  # the machine's light, left of here, doesn't blink with them
+    machine = on[shaped_vending(c)]
+    if machine.any():
+        result.lamps = foreground.light() * float(machine.max())
+        if params["lamps_on"]:
+            result.lamps = 1 - (1 - result.lamps) * (1 - poles.light(weather))
+    rail = scene.rail_top()
     params["figures"] = {
         "cell": list(figures.CELL), "anchor": list(figures.ANCHOR), "rail": rail, "path": int(scene.path_y(0)) + 5,
-        "spots": figures.cat_spots(composite(result), np.isclose(c.depth[rail + 1], RIM_SKIP[1]), rail, screen,
+        "spots": figures.cat_spots(composite(result), np.isclose(c.depth[rail + 1], foreground.FENCE_DEPTH), rail, screen,
                                    "black" if s.darkness > 0.5 else "calico"),
     }
     return result
@@ -1024,6 +1045,8 @@ def composite(layers: Layers, cloud_shift: float = 0.0) -> np.ndarray:
     lv = layers.leaves
     behind = (level >= 85)[..., None]
     out = np.where(behind, mix(out, lv[..., :3], lv[..., 3:4]), out)
+    if layers.lamps is not None:
+        out = 1 - (1 - np.clip(out, 0, 1)) * (1 - layers.lamps)
     return out
 
 

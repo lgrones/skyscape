@@ -48,6 +48,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 cat;
     vec2 lantern;      // centre of the girl's lantern, -1000 when unlit
     vec4 fires;        // two foxfires, x y x y, -1000 when there are none
+    float lampsFrom;   // when the street lamps come on, s after the render; long ago mostly
+    float lampsX;      // the first column they light; the drinks machine's light is left of it
 };
 
 layout(binding = 1) uniform sampler2D base;
@@ -57,6 +59,7 @@ layout(binding = 4) uniform sampler2D fx;
 layout(binding = 5) uniform sampler2D alt;
 layout(binding = 6) uniform sampler2D train;
 layout(binding = 7) uniform sampler2D figures;
+layout(binding = 8) uniform sampler2D lamps;
 
 vec4 texel(sampler2D t, vec2 size, vec2 p) {
     return texture(t, (floor(p) + 0.5) / size);
@@ -382,6 +385,15 @@ vec4 foxfireAt(vec2 p, vec2 c, float seed) {
 }
 
 // twigs of bare trees are marked in the leaves layer by an alpha of 254
+// 1 once the street lamp on this side of the town is lit: the right one follows the left
+// 1.5 s later, and each blinks three times before it stays on
+float streetLamp(vec2 p) {
+    if (p.x < lampsX) return 1.0;
+    float t = elapsed - lampsFrom - (p.x > panoSize.x * 0.5 ? 1.5 : 0.0);
+    if (t < 0.0) return 0.0;
+    return t > 0.9 ? 1.0 : step(0.5, fract(t / 0.3));
+}
+
 bool isTwig(vec4 c) { return c.a > 0.5 && c.a < 0.998; }
 vec4 crown(vec4 c) { return isTwig(c) ? vec4(0.0) : c; }
 
@@ -464,6 +476,8 @@ void main() {
         float slot = floor((time + rnd * 977.0) / period);
         if (hash(vec2(rnd * 311.0, slot)) < 0.05)
             col = other;
+    } else if (kind == 2 && !behindTrees && abs(rnd - 0.8) < 0.01) {  // a street lamp's glass
+        if (lvl > 0.5) col = mix(other, col, streetLamp(p));
     } else if (kind == 2 && lvl > 0.5) {
         float tick = floor(time * 14.0);
         float dip = step(0.985, hash(vec2(tick, rnd * 91.0))) * step(rnd, 0.35);
@@ -538,6 +552,10 @@ void main() {
     vec4 fl = fallingAt(p);  // petals and leaves on the wind, nearest of all
     col = mix(col, fl.rgb, fl.a);
 
+    // the light of the street lamps, over everyone who walks through it
+    vec3 lampLight = texel(lamps, panoSize, p).rgb * streetLamp(p);
+    col = screen(col, lampLight);
+
     // cloud shadows drift over the city on a sunny day with scattered clouds: read from
     // the cloud strip itself (so they move and are shaped like the clouds), a flat shade
     // with a checker only along its edge
@@ -562,8 +580,10 @@ void main() {
         vec3 rc = vec3(0.7, 0.76, 0.88);
         float far = fall(p, 75.0, 0.22 * slant, 26.0, 3.0, 0.22 * rain, 1.0);
         float near = fall(p, 120.0, 0.32 * slant, 34.0, 5.0, 0.12 * rain, 5.0);
-        col = mix(col, rc, far * 0.3);
-        col = mix(col, rc * 1.08, near * 0.45);
+        float inLamp = p.y < pathY ? min(lampLight.r * 4.0, 1.0) : 0.0;  // drops shine in the cone
+        rc = mix(rc, vec3(1.0, 0.9, 0.7), inLamp);
+        col = mix(col, rc, far * (0.3 + 0.4 * inLamp));
+        col = mix(col, rc * 1.08, near * (0.45 + 0.35 * inLamp));
     }
     if (snow > 0.0) {
         vec3 sc = vec3(0.96, 0.97, 1.0);
