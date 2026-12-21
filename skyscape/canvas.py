@@ -11,7 +11,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 # tags
-SKY, SOLID, FOLIAGE, GLASS, CLOUD, WIRE, GROUND, WATER, PEAK = range(9)  # PEAK: catches alpenglow
+# PEAK catches alpenglow; TWIG sways by a pixel at most (leaves layer)
+SKY, SOLID, FOLIAGE, GLASS, CLOUD, WIRE, GROUND, WATER, PEAK, TWIG = range(10)
 
 # emissive kinds: what decides when a light is on (see render.light_state)
 WINDOW, LAMP, VENDING, SIGN, BEACON = range(1, 6)
@@ -43,15 +44,15 @@ class Canvas:
         self.erand = np.zeros((height, width), np.float32)
         self.ecol = np.zeros((height, width, 3), np.float32)
         self.sun = np.ones((height, width), np.float32)  # 0 where something casts shade
-        self.puddle = np.zeros((height, width), bool)  # where rain collects on the ground
         self.air = np.zeros((height, width), np.float32)  # share of horizon sky mixed in, for city layers
         self.air_x = np.zeros((height, width), np.int16)  # the column whose sky it takes: one per building
+        self.puddle = np.zeros((height, width), bool)  # where rain collects on the ground
         self.lights = []  # (x, y, colour, radius): point lights that light the ground at night
         # drawing state
         self.z = 0.5
         self.t = SOLID
-
         self.a, self.ax = 0.0, 0  # air and air_x
+
     # -- core -------------------------------------------------------------
 
     def _region(self, x0, y0, x1, y1):
@@ -73,9 +74,9 @@ class Canvas:
         self.depth[sel][m] = self.z
         self.occ[sel][m] = occ
         self.tag[sel][m] = self.t
-        self.ekind[sel][m] = kind
         self.air[sel][m] = self.a
         self.air_x[sel][m] = self.ax
+        self.ekind[sel][m] = kind
         self.erand[sel][m] = rand
         if kind:
             self.ecol[sel][m] = rgb(ecol)
@@ -159,9 +160,9 @@ class Canvas:
         self.depth[mask] = self.z
         self.occ[mask] = occ
         self.tag[mask] = self.t
-        self.ekind[mask] = 0
         self.air[mask] = self.a
         self.air_x[mask] = self.ax
+        self.ekind[mask] = 0
 
     def curve(self, a, b, sag, color):
         """A hanging wire from a to b, one pixel thick and gap-free."""

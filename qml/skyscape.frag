@@ -367,6 +367,10 @@ vec4 foxfireAt(vec2 p, vec2 c, float seed) {
     return d.x == 0.0 ? vec4(0.92, 0.98, 1.0, 1.0) : blue;
 }
 
+// twigs of bare trees are marked in the leaves layer by an alpha of 254
+bool isTwig(vec4 c) { return c.a > 0.5 && c.a < 0.998; }
+vec4 crown(vec4 c) { return isTwig(c) ? vec4(0.0) : c; }
+
 void main() {
     vec2 sp = floor(qt_TexCoord0 * artSize);
     vec2 p = sp + vec2(offsetX, 0.0);
@@ -485,9 +489,14 @@ void main() {
     float ph = time * (1.1 + 0.15 * sin(blk.y)) + blk.x * 0.55 + blk.y * 0.8;
     float dx = floor(amp * gust * (sin(ph) + 0.3 * sin(ph * 2.3 + 1.0)) + 0.5);
     float dy = floor(0.35 * amp * gust * sin(ph * 1.3 + 2.0) + 0.5);
-    vec4 lv = texel(leaves, panoSize, p - vec2(dx, dy));
+    vec4 lv = crown(texel(leaves, panoSize, p - vec2(dx, dy)));
     if (lv.a < 0.5)
-        lv = texel(leaves, panoSize, p);  // keep the crowns whole where a block slid away
+        lv = crown(texel(leaves, panoSize, p));  // keep the crowns whole where a block slid away
+    if (lv.a < 0.5) {  // bare twigs: thin, so they move a pixel at most and leave no copy behind
+        vec4 tw = texel(leaves, panoSize, p - vec2(clamp(dx, -1.0, 1.0), 0.0));
+        if (isTwig(tw))
+            lv = vec4(tw.rgb, 1.0);
+    }
     if (behindTrees)
         col = mix(col, lv.rgb, lv.a);
 

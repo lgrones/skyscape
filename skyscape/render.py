@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from . import astro
-from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, VENDING, WATER, WINDOW, WIRE, Canvas
+from .canvas import BEACON, CLOUD, FOLIAGE, GLASS, GROUND, LAMP, PEAK, SIGN, SKY, TWIG, VENDING, WATER, WINDOW, WIRE, Canvas
 from . import figures, frontrow
 from .scene import Lookout, fireworks, meteor_shower
 from .weather import Weather
@@ -793,6 +793,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     c.t = SKY
     leaves = Canvas(width, height)
     scene.leaves = leaves
+    scene.sun_x = view.place(s.sun)[0]
     # laundry out on a dry, bright day, more at the weekend
     dry = not (weather.rain or weather.snow or weather.fog) and weather.cloud_cover < 70
     if dry and 8 <= when.hour < 16:
@@ -862,7 +863,9 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
     lt = np.where(leaf_px, FOLIAGE, c.tag)
     rl, rs = rim_edges(ld, lt, leaf_px & (leaves.depth <= RIM_NEAR[1]), L)
     llit = apply_rim(llit, rl, rs, L)
-    leaf_rgba = np.dstack([np.clip(llit, 0, 1) * leaf_px[..., None], leaf_px.astype(np.float32)])
+    # twigs are marked for the shader by an alpha one step short of opaque
+    alpha = np.where(leaves.tag == TWIG, 254 / 255, leaf_px).astype(np.float32)
+    leaf_rgba = np.dstack([np.clip(llit, 0, 1) * leaf_px[..., None], alpha])
 
     cc = Canvas(width + 2 * CLOUD_MARGIN, height)
     draw_clouds(cc, view, s, when, seed)

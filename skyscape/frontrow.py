@@ -44,12 +44,22 @@ def set_style(name: str) -> None:
     STYLE_FILE.write_text(name + "\n")
 
 
+def load(path: Path) -> dict:
+    """A file of rectangles, its palettes turned from hex into (r, g, b)."""
+    d = json.loads(path.read_text())
+    for name in ("palette", "litPalette"):
+        d[name] = {k: tuple(int(v[i : i + 2], 16) for i in (1, 3, 5)) for k, v in d.get(name, {}).items()}
+    return d
+
+
 @lru_cache(maxsize=1)
 def data() -> dict:
-    d = json.loads(DATA.read_text())
-    for name in ("palette", "litPalette"):
-        d[name] = {k: tuple(int(v[i : i + 2], 16) for i in (1, 3, 5)) for k, v in d[name].items()}
-    return d
+    return load(DATA)
+
+
+def albedo(color, up: bool = False) -> tuple:
+    """What a surface must reflect to come out as `color` in the light the art was matched in."""
+    return tuple(v / g / (HEMI if up else 1) for v, g in zip(color, GAIN))
 
 
 def fits(width: int, height: int) -> bool:
@@ -105,11 +115,10 @@ def _paint(c: Canvas, rects_by_color: dict, kind=0, rand=0.0):
     palette, lit = data()["palette"], data()["litPalette"]
     for name, rects in rects_by_color.items():
         up = name.startswith("roof") or name in CATCHES_SNOW
-        albedo = tuple(v / g / (HEMI if up else 1) for v, g in zip(palette[name], GAIN))
         normal = (ROOF if name.startswith("roof") else UP) if up else FRONT
         glows = kind if name in lit else 0
         for x, y, w, h in rects:
-            c.rect(x, y, x + w, y + h, albedo, normal=normal, kind=glows, rand=rand, ecol=tuple(v * GLOW for v in lit.get(name, (0, 0, 0))))
+            c.rect(x, y, x + w, y + h, albedo(palette[name], up), normal=normal, kind=glows, rand=rand, ecol=tuple(v * GLOW for v in lit.get(name, (0, 0, 0))))
 
 
 def draw(c: Canvas, rng, christmas=False, laundry=0.0, laundry_canvas: Canvas | None = None, buildings=None):

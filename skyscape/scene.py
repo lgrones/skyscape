@@ -13,7 +13,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import frontrow
+from . import frontrow, wintertrees
 from .canvas import (
     BEACON, FOLIAGE, FRONT, GLASS, GROUND, LAMP, PEAK, SIGN, SOLID, UP, VENDING, WATER, WINDOW, WIRE, Canvas, norm,
 )
@@ -128,6 +128,7 @@ class Lookout:
         self.laundry = 0.0  # share of balconies airing laundry or futons (set from the weather)
         self.konbini = None  # (x0, x1) of the convenience store in the front row
         self.detailed = detailed and frontrow.fits(width, height)  # the hand-drawn front row (frontrow.py)
+        self.sun_x = -1.0  # the sun's column, for art that is lit from one side (set by render)
         self.koinobori = []  # pole tops (x, y) for the live layer's carp streamers
         self.doors = []  # (x, width, top, base) of the front houses' doors, for New Year decorations
         self.bush_depth = 0.25  # the garden trees: in front of the last houses, behind the fence
@@ -250,7 +251,6 @@ class Lookout:
         c.rect(x, y0, x + 1, y1, col, normal=self._slope(x, cx))
         c.t = SOLID
 
-    def skyline(self, c: Canvas):
     # Aerial perspective: how much of the horizon's sky each layer of the city takes on, from
     # the skyline and farthest row to the row behind the front houses. The tower, the hills
     # and the front row stay clear of it (render.air_light does the mixing).
@@ -259,6 +259,7 @@ class Lookout:
     def set_air(self, c: Canvas, amount: float, x=0):
         c.a, c.ax = amount, int(min(max(x, 0), self.w - 1))
 
+    def skyline(self, c: Canvas):
         """The far city, after the concept painting: a dense band of low blocks with
         rooftop clutter standing over the ridge's foot, darker than the ridge, and a few
         mid-rises. The near city's first row hides its lower part."""
@@ -273,8 +274,8 @@ class Lookout:
         while x < w:  # the band: tops 5-8 px over the horizon
             bw = int(rng.integers(3, 9))
             col = cols[rng.integers(len(cols))]
-            self.far_block(c, x, base, bw, int(rng.integers(5, 9)), col, rng)
             self.set_air(c, self.AIR_FAR, x + bw / 2)
+            self.far_block(c, x, base, bw, int(rng.integers(5, 9)), col, rng)
             x += bw + (1 if rng.random() < 0.15 else 0)
         for i in range(self.screens):  # a few mid-rises per screen
             for _ in range(int(rng.integers(2, 5))):
@@ -283,10 +284,10 @@ class Lookout:
                 if abs(mx + bw / 2 - tower) < bw / 2 + 8:
                     continue  # leave the tower its sky
                 tall = 9 if fuji[0] < mx < fuji[1] else 17  # Fuji's skirts stay clear
-                self.far_block(c, mx, base, bw, int(rng.integers(8, tall)), cols[rng.integers(len(cols))], rng)
                 self.set_air(c, self.AIR_FAR, mx + bw / 2)
-
+                self.far_block(c, mx, base, bw, int(rng.integers(8, tall)), cols[rng.integers(len(cols))], rng)
         self.set_air(c, 0)
+
     def far_block(self, c: Canvas, x, base, bw, bh, col, rng):
         """A far building: flat face, a darker right side, a few lit windows, and now and
         then rooftop clutter (an antenna, a water tank, a crane)."""
@@ -458,14 +459,14 @@ class Lookout:
             reach = base - (self.row_base(r - 1) if r else self.horizon) + 2  # px a building must rise
             s = self.row_scale(r)
             c.z = lerp(0.85, 0.3, (r / (self.rows - 1)) ** 0.8)
-            x = -int(rng.integers(0, int(8 * s) + 2))
             air = lerp(self.AIR_FAR, self.AIR_NEAR, r / (self.rows - 2)) if r < self.rows - 1 else 0.0
+            x = -int(rng.integers(0, int(8 * s) + 2))
             while x < self.w:
                 bw = int(rng.uniform(6, 15) * s) + 2
                 d = self.district(x)
                 bh = int(rng.uniform(4.5, 6.2) * s) + 2
-                # houses fade in toward the viewer instead of starting all at once
                 self.set_air(c, air, x + bw / 2)
+                # houses fade in toward the viewer instead of starting all at once
                 house_share = {self.rows - 3: 0.1, self.rows - 2: 0.3, self.rows - 1: 1.0}.get(r, 0.0)
                 if rng.random() >= house_share:
                     # the field, as in the concept painting: apartment blocks of very mixed
@@ -521,15 +522,15 @@ class Lookout:
             c.t = FOLIAGE  # garden trees between the houses; near the fence the big crowns do that
             for _ in range(int(self.w / 45) if r < self.rows - 2 else 0):
                 tx, rr = rng.uniform(0, self.w), 1.5 + 2.2 * s
-                # the colour comes from its own stream: the seasonal list's length must not move the city
                 self.set_air(c, air, tx)
+                # the colour comes from its own stream: the seasonal list's length must not move the city
                 c.blob(tx, base - rr * 0.6, rr * 1.2, rr, leaves[crng.integers(len(leaves))], rng, ragged=0.5)
             c.t = SOLID
             if r == 4:  # the sento's chimney stands among this row's roofs
-                self.sento_chimney(c, round(self.w * 0.64), base, s)
                 self.set_air(c, air, self.w * 0.64)
-            if r == rail_row:
+                self.sento_chimney(c, round(self.w * 0.64), base, s)
             self.set_air(c, 0)
+            if r == rail_row:
                 self.railway(c, base, s)
         if self.detailed:
             self.front_row(c)
@@ -907,6 +908,8 @@ class Lookout:
         rng = self.rng(3)
         lc = self.leaves if self.leaves is not None else c
         leaves = season_leaves(self.month)
+        if leaves is None and self.detailed:  # winter: the broadleaf trees stand bare
+            wintertrees.draw(c, self.leaves, self.sun_x)
         lc.t, lc.z = FOLIAGE, self.bush_depth
         rail, bottom = self.rail_y(0), self.path_y(0)
         x = rng.uniform(-10, 30)
@@ -924,8 +927,9 @@ class Lookout:
                 left = min(self.konbini[0] - width, self.konbini[1], key=lambda v: abs(v - x))
             if abs(left - x) > 32:
                 pass
-            elif leaves is None and pick >= evergreen:  # winter: the broadleaf trees stand bare
-                self.bare_tree(lc, left + width / 2, rail - crown, width, bottom, crng)
+            elif leaves is None and pick >= evergreen:
+                if not self.detailed:  # those are drawn already, by hand
+                    self.bare_tree(lc, left + width / 2, rail - crown, width, bottom, crng)
             else:
                 self.tree_crown(lc, left + width / 2, rail - crown, width, bottom, pal, crng)
             # sometimes a second crown right beside it, so trees group; else a gap
