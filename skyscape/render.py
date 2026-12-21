@@ -783,7 +783,7 @@ def near_mask(c):
 
 
 def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11,
-                  screen=320, houses=None) -> Layers:
+                  screen=320, houses=None, iss: bool = True) -> Layers:
     fov = fov or 90 * width / 320
     s = sky_state(when, lat, lon, weather)
     scene = Lookout(width, height, when, seed, screen, detailed=(houses or frontrow.style()) == "detailed")
@@ -915,7 +915,7 @@ def render_layers(when: datetime, lat, lon, weather: Weather, width=320, height=
         "fireworks": fireworks(when, s.darkness),
         "meteors": 4.0 if meteor_shower(when) else 1.0,  # shooting stars: more on shower nights
         "koinobori": [v for xy in (scene.koinobori + [(-1.0, -1.0)] * 3)[:3] for v in xy],
-        "iss": iss_path(when, lat, lon, view),
+        "iss": iss_path(when, lat, lon, view) if iss else [],
     }
     # sky pixels carry no light to toggle, so `alt` holds the sky without glow there: the
     # live layer draws the clouds onto that and puts the glow back on top, or a cloud

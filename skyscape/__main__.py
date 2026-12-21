@@ -10,6 +10,7 @@
                                                               art/master.png, edit opens it in Aseprite
                                                               (and shows it, live on every save),
                                                               check marks lone pixels in art/check.png
+  skyscape gif     [-o FILE]                                  film the README's scenes into docs/scenes.gif
   skyscape houses [detailed|simple]                           the front row: hand-drawn, or generated
 """
 
@@ -146,7 +147,7 @@ def show(args, layout):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="skyscape", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status", "debug", "art", "houses"])
+    ap.add_argument("command", choices=["preview", "apply", "daemon", "on", "off", "status", "debug", "art", "houses", "gif"])
     ap.add_argument("scene", nargs="?", help="for debug: next, prev, a scene name, list or off; "
                                              "for art: original, master, init, edit or check; "
                                              "for houses: detailed or simple")
@@ -154,15 +155,16 @@ def main(argv=None):
     ap.add_argument("--weather", choices=sorted(wx.PRESETS), help="ignore the real weather")
     ap.add_argument("--lat", type=float)
     ap.add_argument("--lon", type=float)
-    ap.add_argument("-o", "--output", default="skyscape.png")
+    ap.add_argument("-o", "--output", help="default skyscape.png, for gif docs/scenes.gif")
     args = ap.parse_args(argv)
     if (args.lat is None) != (args.lon is None):
         ap.error("--lat and --lon go together")
 
     if args.command == "preview":
         layout = wall.Layout.detect(scale())
-        panorama(args, layout)[0].save(args.output)
-        print(args.output)
+        output = args.output or "skyscape.png"
+        panorama(args, layout)[0].save(output)
+        print(output)
     elif args.command == "apply":
         show(args, wall.Layout.detect(scale()))
     elif args.command == "on":
@@ -184,6 +186,9 @@ def main(argv=None):
         art(args)
     elif args.command == "houses":
         houses(args)
+    elif args.command == "gif":
+        from . import showcase
+        print(showcase.make(SCENES, VISITS, Path(args.output) if args.output else showcase.OUTPUT))
 
 
 def houses(args):

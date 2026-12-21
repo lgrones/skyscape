@@ -1,5 +1,7 @@
 # skyscape
 
+![The town through the year: cherry blossom, carp streamers, summer, a storm, fireworks, autumn, fog, a winter dusk, Christmas and snow](docs/scenes.gif)
+
 A pixel-art Japanese town spread across all monitors, whose sky follows the real
 sun, moon and weather. Every 10 minutes it re-renders and hands the result to
 caelestia, so the colour scheme (shell, kitty, Spotify, Zen, Discord, fan RGB)
@@ -14,6 +16,12 @@ skyscape houses simple   # the generated front row instead of the hand-drawn one
 ```
 
 Weather presets: clear, fair, cloudy, overcast, fog, drizzle, rain, storm, snow, snowy.
+
+## The GIF
+
+`skyscape gif` films it again (about 15 s) after a change to the art. It plays fixed dates and
+weather through the wallpaper's own shader, off-screen, so without a change the file stays the
+same. The scenes are listed in `REEL` in `skyscape/showcase.py`.
 
 ## How it fits caelestia
 

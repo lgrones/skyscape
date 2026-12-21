@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import time
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -36,10 +37,8 @@ def _pack_fx(fx: np.ndarray) -> np.ndarray:
     return out
 
 
-def write(layers: Layers, layout: Layout, scale: int) -> None:
-    LIVE.mkdir(parents=True, exist_ok=True)
-    folder = LIVE / (time.strftime("%Y%m%d%H%M%S") + f"{time.time() % 1:.3f}"[2:])
-    folder.mkdir()
+def export(layers: Layers, folder: Path) -> dict:
+    """Save the layers as PNGs into `folder`; returns what the QML side needs to show them."""
     _png(layers.base[..., :3], folder / "base.png", "RGB")  # Qt premultiplies alpha: keep colour safe
     _png(layers.clouds, folder / "clouds.png", "RGBA")
     _png(layers.leaves, folder / "leaves.png", "RGBA")
@@ -49,19 +48,27 @@ def write(layers: Layers, layout: Layout, scale: int) -> None:
     sheet = layers.figures if layers.figures is not None else np.zeros((1, 1, 4), np.float32)
     _png(sheet, folder / "figures.png", "RGBA")
     h, w = layers.base.shape[:2]
-    manifest = {
+    return {
         "dir": str(folder),
-        "scale": scale,
         "width": w,
         "height": h,
         "cloud_width": layers.clouds.shape[1],
-        "monitors": {name: [x // scale, mw // scale] for name, x, mw in layout.monitors},
         **layers.params,
-        "rendered_at": time.time(),
         "train_width": layers.train.shape[1],
         "train_height": layers.train.shape[0],
         "sheet_width": sheet.shape[1],
         "sheet_height": sheet.shape[0],
+    }
+
+
+def write(layers: Layers, layout: Layout, scale: int) -> None:
+    LIVE.mkdir(parents=True, exist_ok=True)
+    folder = LIVE / (time.strftime("%Y%m%d%H%M%S") + f"{time.time() % 1:.3f}"[2:])
+    folder.mkdir()
+    manifest = export(layers, folder) | {
+        "scale": scale,
+        "monitors": {name: [x // scale, mw // scale] for name, x, mw in layout.monitors},
+        "rendered_at": time.time(),
     }
     tmp = MANIFEST.with_suffix(".tmp")
     tmp.write_text(json.dumps(manifest))
