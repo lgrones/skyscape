@@ -724,7 +724,7 @@ def shade(c: Canvas, L: Light):
     return lit, emit, on, alt
 
 
-# live-wallpaper effect kinds, stored in the red channel of fx.png
+# live-wallpaper effect kinds, stored in the red channel of fx.png with the depth level (live._pack_fx)
 FX_WINDOW, FX_LAMP, FX_VENDING, FX_SIGN, FX_BEACON, FX_STAR, FX_WATER, FX_PUDDLE, FX_GROUND = range(1, 10)
 
 

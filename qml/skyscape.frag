@@ -62,10 +62,24 @@ vec4 texel(sampler2D t, vec2 size, vec2 p) {
     return texture(t, (floor(p) + 0.5) / size);
 }
 
+// what a pixel is: kind, random, light level, and depth 0..1 (packed by live.py)
+vec4 fxAt(vec2 p) {
+    vec4 t = texel(fx, panoSize, p);
+    float code = floor(t.r * 255.0 + 0.5);
+    float depth = floor(code / 16.0);
+    return vec4(code - 16.0 * depth, t.g, t.b, depth / 3.0);
+}
+
 float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
+}
+
+// per pixel and moment; hash() above is too regular for this and drew whole rows of splashes
+float sparkle(vec2 p, float tick) {
+    vec2 q = p + vec2(mod(tick, 97.0) * 13.0, mod(tick, 89.0) * 7.0);
+    return fract(sin(mod(dot(q, vec2(12.9898, 78.233)), 6.2831853)) * 43758.5453);
 }
 
 // streaks or flakes falling along slanted columns; returns coverage 0..1
@@ -381,17 +395,17 @@ void main() {
     float band = 1.0 - abs(p.y - horizonY - 2.0) / 16.0;
     // only the distance shimmers (the sky and the city behind the train line): poles, trees
     // and near houses stay still, and a pixel only borrows from a neighbour that's far too
-    if (heat > 0.0 && band > 0.0 && texel(fx, panoSize, p).a > 0.6) {
+    if (heat > 0.0 && band > 0.0 && fxAt(p).a > 0.6) {
         float w = sin(p.y * 0.9 + time * 2.6 + 2.0 * sin(p.y * 0.37 + time * 0.7));
         float dx = floor(w * heat * band * 0.8 + 0.5);
-        if (dx != 0.0 && texel(fx, panoSize, p + vec2(dx, 0.0)).a > 0.6)
+        if (dx != 0.0 && fxAt(p + vec2(dx, 0.0)).a > 0.6)
             col = texel(base, panoSize, p + vec2(dx, 0.0)).rgb;
     }
-    vec4 f = texel(fx, panoSize, p);
+    vec4 f = fxAt(p);
     bool sky = f.a > 0.9;          // depth levels: 1 sky, .67 behind the train, .33 behind the trees
     bool behindTrain = f.a > 0.6;
     bool behindTrees = f.a > 0.25;
-    int kind = int(f.r * 255.0 + 0.5);
+    int kind = int(f.r + 0.5);
     float rnd = f.g;
     float lvl = f.b;
     vec3 other = texel(alt, panoSize, p).rgb;
@@ -442,9 +456,10 @@ void main() {
         col = mix(col, col * 0.35 + vec3(0.05, 0.045, 0.08), bird);
     }
 
-    // lights: windows switch on and off around the city, lamps and neon flicker,
-    // tower beacons blink, vending machines hum
-    if (kind == 1 && darkness > 0.45) {
+    // lights: windows switch on and off around the city, old lamps flicker, signs and
+    // beacons hum. The glow of a light is part of the base image and stays when it goes out,
+    // so only small, far ones may: the front houses, the konbini and the tower burn steadily.
+    if (kind == 1 && behindTrain && darkness > 0.45) {
         float period = 70.0 + rnd * 260.0;
         float slot = floor((time + rnd * 977.0) / period);
         if (hash(vec2(rnd * 311.0, slot)) < 0.05)
@@ -453,15 +468,8 @@ void main() {
         float tick = floor(time * 14.0);
         float dip = step(0.985, hash(vec2(tick, rnd * 91.0))) * step(rnd, 0.35);
         col = mix(col, other, dip * 0.8);
-    } else if (kind == 3 && lvl > 0.1) {
+    } else if ((kind == 4 || kind == 5) && behindTrain && lvl > 0.5) {
         col *= 1.0 + 0.035 * sin(time * 9.0) + 0.02 * sin(time * 23.0);
-    } else if (kind == 4 && lvl > 0.5) {
-        float on = rnd < 0.45 ? step(0.3, fract(time * (0.35 + rnd) + rnd * 5.0)) : 1.0;
-        float buzz = step(0.992, hash(vec2(floor(time * 18.0), rnd * 53.0)));
-        col = mix(other, col, on * (1.0 - buzz));
-    } else if (kind == 5 && lvl > 0.5) {
-        float on = step(fract(time / 2.4 + rnd * 0.15), 0.42);
-        col = mix(other, col, on);
     } else if (kind == 7) {  // river: glints sliding along the surface
         float g = hash(vec2(floor(p.x / 2.0) + floor(time * 1.5), p.y));
         col *= g > 0.94 ? 1.22 : 1.0;
@@ -545,10 +553,10 @@ void main() {
     // rain puddles ripple, drops splash on the path
     if (rain > 0.0) {
         if (kind == 8) {
-            float r = hash(vec2(p.x + floor(time * 8.0) * 13.0, p.y));
+            float r = sparkle(p, floor(time * 8.0));
             col = mix(col, vec3(0.8, 0.85, 0.95), step(1.0 - 0.05 * rain, r) * 0.55);
         } else if (kind == 9) {
-            float r = hash(vec2(p.x * 1.3 + floor(time * 10.0) * 7.0, p.y));
+            float r = sparkle(p, floor(time * 10.0));
             col = mix(col, vec3(0.75, 0.8, 0.9), step(1.0 - 0.012 * rain, r) * 0.45);
         }
         vec3 rc = vec3(0.7, 0.76, 0.88);

@@ -404,7 +404,7 @@ class Lookout:
                     # "tone": the dark core with a checker of the lit red over it, a truss
                     col = red if (self.LATTICE == "tone" and (x + i) % 2 == 0) else core
                 if paint == "D" and i == rows.index((7, "D")) + 1 and d < half:
-                    c.px(x, y, deck, kind=WINDOW, rand=0.5, ecol=WARM)
+                    c.px(x, y, deck, kind=LAMP, rand=0.5, ecol=WARM)  # not WINDOW: those switch off live
                     continue
                 # an open lattice catches light from above: faces tilt up a little
                 side = (0.45 if x > cx else -0.45) if half > 0 and d == half else 0.0
@@ -645,6 +645,10 @@ class Lookout:
                     if rng.random() < 0.6:
                         c.px(wx, wy, scale(wall, 0.72), kind=WINDOW, rand=rng.random(), ecol=WARM if rng.random() < 0.8 else COOL)
 
+    # how bright the konbini's glass, sign and pool of light are: at 1 the bloom burns the
+    # front out to plain white and the shelves disappear
+    KONBINI_GLASS, KONBINI_SIGN, KONBINI_POOL = 0.53, 0.74, 0.52
+
     def konbini_shop(self, c: Canvas, x, base, bw, s):
         """A convenience store in the front row, lit day and night: low and flat-roofed, a
         three-stripe sign band, a big glass front with shelves, a door, AC units on the roof,
@@ -658,16 +662,20 @@ class Lookout:
             c.rect(ax, top - 3, ax + 5, top - 1, (176, 180, 184))
             c.rect(ax + 1, top - 2, ax + 3, top - 1, (120, 124, 130))
         for k, col in enumerate([(52, 160, 104), (52, 160, 104), (240, 242, 238), (56, 104, 196), (56, 104, 196)]):
-            c.rect(x, top + 1 + k, x + bw, top + 2 + k, scale(col, 0.85), kind=VENDING, ecol=col)  # sign band
+            c.rect(x, top + 1 + k, x + bw, top + 2 + k, scale(col, 0.85), kind=VENDING,
+                   ecol=scale(col, self.KONBINI_SIGN))  # sign band
         c.rect(x, top + 6, x + bw, top + 8, wall)  # fascia under the sign
         gy0, gy1 = top + 8, int(base) - 1
+        glass = self.KONBINI_GLASS
         door = x + bw - 7
-        c.rect(x + 1, gy0, door - 1, gy1, (170, 180, 190), kind=VENDING, ecol=(236, 244, 255))  # glass
+        c.rect(x + 1, gy0, door - 1, gy1, (170, 180, 190), kind=VENDING,
+               ecol=scale((236, 244, 255), glass))  # glass
         for y in range(gy0 + 2, gy1, 3):  # shelves seen through it
-            c.rect(x + 2, y, door - 2, y + 1, (140, 146, 156), kind=VENDING, ecol=(196, 206, 220))
-        c.rect(door, gy0, door + 5, int(base), (120, 130, 140), kind=VENDING, ecol=(214, 226, 240))  # the door
+            c.rect(x + 2, y, door - 2, y + 1, (140, 146, 156), kind=VENDING, ecol=scale((196, 206, 220), glass * 0.9))
+        c.rect(door, gy0, door + 5, int(base), (120, 130, 140), kind=VENDING,
+               ecol=scale((214, 226, 240), glass))  # the door
         c.rect(door + 2, gy0, door + 3, int(base), (90, 96, 104))
-        c.lights.append((x + bw / 2, base - 2, (236, 244, 255), self.h * 0.14, (x, top - 3, x + bw, int(base))))
+        c.lights.append((x + bw / 2, base - 2, scale((236, 244, 255), self.KONBINI_POOL), self.h * 0.14, (x, top - 3, x + bw, int(base))))
         self.konbini = (x, x + bw)
 
     def house(self, c: Canvas, x, base, bw, bh, s, rng):

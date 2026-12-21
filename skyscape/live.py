@@ -27,6 +27,15 @@ def _png(arr: np.ndarray, path, mode: str) -> None:
     Image.fromarray(arr, mode).save(path, optimize=False, compress_level=1)
 
 
+def _pack_fx(fx: np.ndarray) -> np.ndarray:
+    """Kind, random and level as opaque RGB, with the depth level (0..3) in the kind's upper
+    bits. Not in alpha: Qt multiplies the other channels by it, which turned the konbini and
+    the tower into house windows that switched off now and then."""
+    out = fx[..., :3].copy()
+    out[..., 0] += 16 * (fx[..., 3] // 85)
+    return out
+
+
 def write(layers: Layers, layout: Layout, scale: int) -> None:
     LIVE.mkdir(parents=True, exist_ok=True)
     folder = LIVE / (time.strftime("%Y%m%d%H%M%S") + f"{time.time() % 1:.3f}"[2:])
@@ -34,7 +43,7 @@ def write(layers: Layers, layout: Layout, scale: int) -> None:
     _png(layers.base[..., :3], folder / "base.png", "RGB")  # Qt premultiplies alpha: keep colour safe
     _png(layers.clouds, folder / "clouds.png", "RGBA")
     _png(layers.leaves, folder / "leaves.png", "RGBA")
-    _png(layers.fx, folder / "fx.png", "RGBA")
+    _png(_pack_fx(layers.fx), folder / "fx.png", "RGB")
     _png(layers.alt, folder / "alt.png", "RGB")
     _png(layers.train, folder / "train.png", "RGBA")
     sheet = layers.figures if layers.figures is not None else np.zeros((1, 1, 4), np.float32)
