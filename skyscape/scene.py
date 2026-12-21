@@ -344,6 +344,25 @@ class Lookout:
         on = {round(left + t * 2 * half), round(right - t * 2 * half)}
         return x not in on
 
+    XMAS_STEEL = (122, 26, 20)
+
+    def christmas_tower(self, dx, i):
+        """The light at column dx, row i of the tower dressed as a Christmas tree, after a
+        photo of November 2025: a golden antenna, a violet ring under the top deck, a white
+        one around the main deck, and red steel hung with green and red lights. The real
+        lights are single dots far apart; the user prefers them dense, in green bands."""
+        if i < 7:
+            return (255, 176, 40)
+        if i < 9:
+            return (226, 40, 58)
+        if i == 9:
+            return (206, 176, 255)
+        if self.TOKYO_TOWER[i][1] == "D":
+            return (232, 230, 255)
+        if (dx + i) % 2:
+            return self.XMAS_STEEL
+        return (255, 48, 40) if ((dx + i) // 2 + 2 * i) % 3 == 0 else (52, 216, 84)
+
     def tokyo_tower(self, c: Canvas, cx, base):
         red, white = (214, 74, 44), (236, 232, 226)
         core, deck = (150, 52, 40), (196, 200, 206)
@@ -355,7 +374,7 @@ class Lookout:
             night = {red: (255, 244, 226), white: (255, 255, 248), core: (214, 208, 196)}
         if (10, 1) <= md <= (10, 3):  # Pink Ribbon
             night = {red: (255, 120, 176), white: (255, 196, 222), core: (214, 84, 140)}
-        xmas = self.when.month == 12 and self.when.day <= 25  # white, red and green lights blinking
+        xmas = (11, 17) <= md <= (12, 25)  # the Christmas tree lighting (dates of 2025)
         rows = self.TOKYO_TOWER
         top = base - len(rows)
         first_r = next(i for i, (_, p) in enumerate(rows) if p == "R")
@@ -378,14 +397,11 @@ class Lookout:
                 # an open lattice catches light from above: faces tilt up a little
                 side = (0.45 if x > cx else -0.45) if half > 0 and d == half else 0.0
                 n = norm((side, -0.45, 0.85))
-                if xmas and ((x * 2654435761 + y * 40503) >> 7) % 6 == 0:  # scattered, no stripes
-                    blink = ((255, 70, 60), (90, 230, 110))[(x + y) % 2]
-                    c.px(x, y, col, normal=n, kind=SIGN, rand=((x * 13 + y * 7) % 40) / 100, ecol=blink)
-                else:
-                    glow = (236, 240, 255) if xmas else night[col]
-                    c.px(x, y, col, normal=n, kind=LAMP, rand=0.5, ecol=glow)
+                glow = self.christmas_tower(x - cx, i) if xmas else night[col]
+                c.px(x, y, col, normal=n, kind=LAMP, rand=0.5, ecol=glow)
                 if last:  # the legs run on down behind the roofs
-                    c.rect(x, y + 1, x + 1, self.horizon + 2, col, normal=n, kind=LAMP, rand=0.5, ecol=night[col])
+                    c.rect(x, y + 1, x + 1, self.horizon + 2, col, normal=n, kind=LAMP, rand=0.5,
+                           ecol=self.XMAS_STEEL if xmas else night[col])
         c.px(cx, top - 1, (180, 40, 40), kind=BEACON, ecol=(255, 70, 60))
 
 
@@ -464,13 +480,23 @@ class Lookout:
                     if r == self.rows - 1:  # upper floor well over the railing, as in the painting
                         need += int(rng.integers(3, 8))
                     hh = max(bh, need) + int(rng.integers(0, round(2 * s) + 1))
-                    if r == self.rows - 1 and self.konbini is None and x <= self.w * 0.6 < x + bw:
+                    if r == self.rows - 1 and self.konbini is None and x <= self.w * 0.85 < x + bw:
                         # the neighbourhood konbini takes this house's place; the house still
                         # draws its random values (on a scratch canvas) so the layout stays
-                        ne, nb = len(self.eaves), len(self.balconies)
+                        ne, nb, nd = len(self.eaves), len(self.balconies), len(self.doors)
                         self.house(Canvas(self.w, self.h), x, hb, bw, hh, s, rng)
-                        del self.eaves[ne:], self.balconies[nb:]
-                        self.konbini_shop(c, x, hb, bw, s)
+                        del self.eaves[ne:], self.balconies[nb:], self.doors[nd:]
+                        if self.detailed:
+                            kx, kend = frontrow.KONBINI
+                            self.konbini_shop(c, kx, self.path_y(0) + 1, kend - kx, s)
+                            # a plant room on the roof hides the lit shop front behind it
+                            roof = self.path_y(0) - round(8.5 * s)
+                            c.rect(kx, roof - 5, kx + 11, roof, (186, 190, 194))
+                            c.rect(kx, roof - 6, kx + 11, roof - 5, (206, 208, 208), normal=UP)
+                            for ly in (roof - 3, roof - 1):  # louvres
+                                c.rect(kx + 2, ly, kx + 9, ly + 1, (128, 134, 142))
+                        else:
+                            self.konbini_shop(c, x, hb, bw, s)
                     elif r == self.rows - 1 and self.detailed:
                         # hand-drawn below; this one only keeps the layout and the carp poles
                         self.house(Canvas(self.w, self.h), x, hb, bw, hh, s, rng)
@@ -876,12 +902,16 @@ class Lookout:
             pal = EVERGREEN if (leaves is None or pick < evergreen) else [scale(v, 0.8) for v in leaves]
             # each crown draws from its own stream: how it's painted never shifts the layout
             crng = np.random.default_rng(int(rng.integers(1 << 31)))
+            left = x  # where it's drawn; the walk along the row goes on from x either way
             if self.konbini and x < self.konbini[1] and x + width > self.konbini[0]:
-                pass  # no tree in front of the konbini: it stays in view
+                # no tree in front of the konbini: it steps aside, or stays away
+                left = min(self.konbini[0] - width, self.konbini[1], key=lambda v: abs(v - x))
+            if abs(left - x) > 32:
+                pass
             elif leaves is None and pick >= evergreen:  # winter: the broadleaf trees stand bare
-                self.bare_tree(lc, x + width / 2, rail - crown, width, bottom, crng)
+                self.bare_tree(lc, left + width / 2, rail - crown, width, bottom, crng)
             else:
-                self.tree_crown(lc, x + width / 2, rail - crown, width, bottom, pal, crng)
+                self.tree_crown(lc, left + width / 2, rail - crown, width, bottom, pal, crng)
             # sometimes a second crown right beside it, so trees group; else a gap
             x += width * (rng.uniform(0.45, 0.75) if rng.random() < 0.3 else 1) + (
                 rng.uniform(12, 72) if rng.random() >= 0.3 else 0)
