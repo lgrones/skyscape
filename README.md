@@ -20,7 +20,9 @@ Weather presets: clear, fair, cloudy, overcast, fog, drizzle, rain, storm, snow,
   (`~/.config/caelestia/monitors/<name>/shell.json` → `background.wallpaper`).
 - The whole panorama is set as the global wallpaper with `caelestia wallpaper -N`,
   so the scheme comes from the whole sky and dark mode is kept.
-- Location and weather: the shell's `services.weatherLocation`, via Open-Meteo.
+- Location: the shell's `services.weatherLocation`. Weather: Open-Meteo, with rain,
+  temperature, humidity and wind measured by GeoSphere Austria's Bregenz station (used
+  within 15 km of it; without it, Open-Meteo alone).
 - Renders live in `~/.local/state/skyscape/renders`; only the last two are kept,
   together with caelestia's cached copies of them.
 - The art is drawn at 1/5 resolution (1536 x 288 for 3 x 2560) and upscaled with
@@ -28,5 +30,5 @@ Weather presets: clear, fair, cloudy, overcast, fog, drizzle, rain, storm, snow,
 
 ## Layout
 
-`astro.py` sun and moon, `weather.py` Open-Meteo, `canvas.py` paint buffers,
+`astro.py` sun and moon, `weather.py` Open-Meteo and the station, `canvas.py` paint buffers,
 `town.py` the scene, `render.py` lighting, `apply.py` caelestia hand-off.

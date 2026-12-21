@@ -1,23 +1,36 @@
-"""Current weather from Open-Meteo, the same service and location the caelestia shell uses."""
+"""Current weather: Open-Meteo's model, corrected by what the Bregenz weather station measures.
+
+Open-Meteo (the service the caelestia shell uses) is a forecast: it often has rain falling on a
+dry afternoon. GeoSphere Austria's station settles rain, temperature, humidity and wind; clouds,
+visibility, CAPE, snow depth, fog and thunder stay with the model, the station has none of them.
+"""
 
 import json
+import math
+import sys
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
 CACHE = Path.home() / ".cache" / "skyscape"
 SHELL_CONFIG = Path.home() / ".config" / "caelestia" / "shell.json"
-WEATHER_TTL = 15 * 60
+WEATHER_TTL = 9 * 60  # just under the daemon's 10 min, so every render gets fresh readings
 WEATHER_STALE = 3 * 3600
+
+STATION = "11101"  # Bregenz
+STATION_AT = (47.4992, 9.7461)
+STATION_RANGE = 15  # km: farther away its rain says nothing about ours
+STATION_STALE = 45 * 60  # readings come every 10 min, some minutes late
 
 
 @dataclass
 class Weather:
     cloud_cover: float = 10  # %
     code: int = 1  # WMO weather code
-    precipitation: float = 0  # mm in the last 15 min
+    precipitation: float = 0  # mm in the last 10 min (15 from the model)
     snow_depth: float = 0  # m
     temperature: float = 10  # deg C
     wind_speed: float = 5  # km/h
@@ -114,6 +127,55 @@ def location() -> tuple[float, float]:
     return result["latitude"], result["longitude"]
 
 
+def _station(lat: float, lon: float) -> dict[str, float] | None:
+    """The station's latest 10-minute readings, or None if it is too far away, down or outdated."""
+    north = (lat - STATION_AT[0]) * 111.2
+    east = (lon - STATION_AT[1]) * 111.2 * math.cos(math.radians(lat))
+    if math.hypot(north, east) > STATION_RANGE:
+        return None
+    query = urllib.parse.urlencode({"parameters": "TL,TP,RF,RR,RRM,FF,DD,SO", "station_ids": STATION})
+    try:
+        data = _get_json(f"https://dataset.api.hub.geosphere.at/v1/station/current/tawes-v1-10min?{query}")
+        if time.time() - datetime.fromisoformat(data["timestamps"][-1]).timestamp() > STATION_STALE:
+            return None
+        params = data["features"][0]["properties"]["parameters"]
+        return {k: v["data"][-1] for k, v in params.items() if v["data"][-1] is not None}
+    except Exception as exc:
+        print(f"skyscape: weather station: {exc}", file=sys.stderr, flush=True)
+        return None
+
+
+def _measured(model: Weather, obs: dict[str, float]) -> Weather:
+    """The model's weather with the station's readings (GeoSphere's parameter names) in place."""
+    w = replace(
+        model,
+        temperature=obs.get("TL", model.temperature),
+        dew_point=obs.get("TP", model.dew_point),
+        humidity=obs.get("RF", model.humidity),
+        wind_speed=obs["FF"] * 3.6 if "FF" in obs else model.wind_speed,  # m/s
+        wind_direction=obs.get("DD", model.wind_direction),
+    )
+    # Sunshine proves gaps in the clouds. No sunshine proves nothing: the mountains shade the station.
+    w.cloud_cover = min(w.cloud_cover, 100 - 60 * min(1.0, obs.get("SO", 0) / 600))
+
+    if "RR" not in obs and "RRM" not in obs:
+        return w
+    amount, minutes = obs.get("RR", 0), obs.get("RRM", 0)  # mm and wet minutes, of the last 10
+    # a single wet minute without a measurable amount is a stray drop
+    if amount > 0 or minutes >= 2:
+        w.precipitation = amount
+        if not model.storm:
+            step = 0 if amount < 0.4 else 1 if amount < 1.7 else 2  # 2.5 and 10 mm/h
+            # the model tells rain from snow, unless the thermometer rules its answer out
+            snow = w.temperature < 3 if model.snow else w.temperature < 0.5 and not model.rain
+            w.code = ((71, 73, 75) if snow else (61, 63, 65))[step]
+    else:
+        w.precipitation = 0
+        if model.rain or model.snow:
+            w.code = 3 if w.cloud_cover > 85 else 2 if w.cloud_cover > 40 else 1
+    return w
+
+
 def current(lat: float, lon: float) -> Weather:
     cache = CACHE / "weather.json"
     cached = None
@@ -147,6 +209,9 @@ def current(lat: float, lon: float) -> Weather:
         humidity=cur.get("relative_humidity_2m") or 60,
         dew_point=cur.get("dew_point_2m") if cur.get("dew_point_2m") is not None else -20,
     )
+    obs = _station(lat, lon)
+    if obs:
+        weather = _measured(weather, obs)
     CACHE.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"fetched": time.time(), "weather": asdict(weather)}))
     return weather
