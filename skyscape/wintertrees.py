@@ -19,8 +19,9 @@ DATA = Path(__file__).resolve().parent.parent / "art" / "winter-trees.json"
 DEPTH = 0.315  # before the houses, behind the bushes, and past render.RIM_NEAR: it has its own light
 FORK = 157  # rows above this are limbs, whose top edges hold snow
 # The art has four trees. The konbini's move to the right screen left room for a fifth: the
-# first one again, mirrored, before a blank wall.
-EXTRA = ("tree-1", 605)
+# first one again, mirrored, before a blank wall (at 555, its generated place, the trunk
+# would stand in a doorway).
+EXTRA, EXTRA_OLD = ("tree-1", 605), 555
 
 
 def _mirrored(tree: dict, x: int) -> dict:
@@ -32,7 +33,7 @@ def _mirrored(tree: dict, x: int) -> dict:
                 for name, rects in colors.items()}
         for layer, colors in tree["layers"].items()
     }
-    return tree | {"id": tree["id"] + "-mirrored", "trunkX": x, "layers": layers}
+    return tree | {"id": tree["id"] + "-mirrored", "trunkX": x, "replacesOldTreeAtX": EXTRA_OLD, "layers": layers}
 
 
 @lru_cache(maxsize=1)
@@ -44,6 +45,12 @@ def data() -> dict:
 def trees() -> list[dict]:
     first = next(t for t in data()["trees"] if t["id"] == EXTRA[0])
     return data()["trees"] + [_mirrored(first, EXTRA[1])]
+
+
+def place(x: float) -> float:
+    """Where the generated tree at x stands in the other seasons: on the trunk of its bare
+    version, so a tree keeps its place all year."""
+    return next((t["trunkX"] for t in trees() if abs(t["replacesOldTreeAtX"] - x) < 2), x)
 
 
 def draw(c: Canvas, leaves: Canvas | None, sun_x: float = -1.0, only=None):

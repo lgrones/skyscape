@@ -939,7 +939,10 @@ class Lookout:
                 if not self.detailed:  # those are drawn already, by hand
                     self.bare_tree(lc, left + width / 2, rail - crown, width, bottom, crng)
             else:
-                self.tree_crown(lc, left + width / 2, rail - crown, width, bottom, pal, crng)
+                middle = left + width / 2
+                if self.detailed and pick >= 0.6:  # one that stands bare in winter
+                    middle = wintertrees.place(middle)
+                self.tree_crown(lc, middle, rail - crown, width, bottom, pal, crng)
             # sometimes a second crown right beside it, so trees group; else a gap
             x += width * (rng.uniform(0.45, 0.75) if rng.random() < 0.3 else 1) + (
                 rng.uniform(12, 72) if rng.random() >= 0.3 else 0)
