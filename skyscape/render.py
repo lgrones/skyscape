@@ -1125,6 +1125,18 @@ def composite(layers: Layers, cloud_shift: float = 0.0) -> np.ndarray:
     return out
 
 
+def sky_colours(layers: Layers, size: int = 128) -> np.ndarray | None:
+    """(size, size, 3) samples of the bare sky and its clouds, top to bottom: no town, no glow of
+    its lights. None for a painting, which doesn't say where its sky is."""
+    m = layers.params["cloud_margin"]
+    sky = layers.fx[..., 3] == 255
+    if not sky.any():
+        return None
+    cl = layers.clouds[:, m:m + sky.shape[1]][sky]
+    px = mix(layers.alt[sky], cl[:, :3], cl[:, 3:4])
+    return px[np.linspace(0, len(px) - 1, size * size).astype(int)].reshape(size, size, 3)
+
+
 def render(when: datetime, lat, lon, weather: Weather, width=320, height=180, fov=None, seed=11, screen=320) -> np.ndarray:
     layers = render_layers(when, lat, lon, weather, width, height, fov, seed, screen)
     out = composite(layers)

@@ -1,9 +1,10 @@
-"""Hand a panorama to caelestia: one slice per monitor, the whole thing as the theme source.
+"""Hand a panorama to caelestia: one slice per monitor, its sky as the theme source.
 
 Each monitor gets its slice through the fork's per-monitor override
 (monitors/<name>/shell.json -> background.wallpaper). The full panorama becomes
 the global wallpaper, so `caelestia wallpaper -N` builds the colour scheme (and
-runs the postHook: kitty, spicetify, OpenRGB) from the whole sky, in dark mode.
+runs the postHook: kitty, spicetify, OpenRGB), in dark mode. It takes the accent
+from its cached thumbnail, so we put one there that shows only the sky.
 """
 
 import contextlib
@@ -131,6 +132,14 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _set_thumbnail(render: Path, sky: Image.Image) -> None:
+    """Have caelestia pick the accent from `sky`. It prefers bright colours, and at night
+    only the lit windows are bright: from the whole panorama it would pick their yellow."""
+    thumb = WALL_CACHE / _sha(render) / "thumbnail.jpg"  # caelestia only makes one if there is none
+    thumb.parent.mkdir(parents=True, exist_ok=True)
+    sky.save(thumb, "JPEG")
+
+
 def _forget(path: Path) -> None:
     """Delete a render and the copies caelestia cached of it."""
     sha = _sha(path)
@@ -147,14 +156,14 @@ def _prune(keep: int) -> None:
             _forget(p)
 
 
-def apply(pano: Image.Image, layout: Layout) -> None:
+def apply(pano: Image.Image, sky: Image.Image | None, layout: Layout) -> None:
     STATE.mkdir(parents=True, exist_ok=True)
     with open(STATE / "apply.lock", "w") as lock:  # the daemon and `skyscape debug` may race
         fcntl.flock(lock, fcntl.LOCK_EX)
-        _apply(pano, layout)
+        _apply(pano, sky, layout)
 
 
-def _apply(pano: Image.Image, layout: Layout) -> None:
+def _apply(pano: Image.Image, sky: Image.Image | None, layout: Layout) -> None:
     _backup(layout)
     RENDERS.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d%H%M%S") + f"{time.time() % 1:.3f}"[2:]
@@ -164,6 +173,8 @@ def _apply(pano: Image.Image, layout: Layout) -> None:
         part = RENDERS / f"{stamp}_{name}.png"
         pano.crop((x, 0, x + w, layout.height)).save(part)
         _set_override(name, str(part))
+    if sky is not None:
+        _set_thumbnail(full, sky)
     subprocess.run(["caelestia", "wallpaper", "-N", "-f", str(full)], check=True)
     _prune(KEEP)
 

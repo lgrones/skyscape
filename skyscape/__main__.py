@@ -31,7 +31,7 @@ from . import artwork
 from . import frontrow
 from . import weather as wx
 from . import live
-from .render import composite, precip, render_layers, sky_state, to_image
+from .render import composite, precip, render_layers, sky_colours, sky_state, to_image
 
 # The painted panorama in art/ is the scene when present (SKYSCAPE_PROCEDURAL=1 forces the
 # procedural one, drawn at 8x). The painting's scale depends on `skyscape art`.
@@ -141,7 +141,8 @@ def panorama(args, layout):
 def show(args, layout):
     """Render once: static wallpaper + theme through caelestia, layers for the live wallpaper."""
     image, layers = panorama(args, layout)
-    wall.apply(image, layout)
+    sky = sky_colours(layers)
+    wall.apply(image, None if sky is None else to_image(sky, 1), layout)
     live.write(layers, layout, scale())
 
 

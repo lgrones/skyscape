@@ -27,8 +27,9 @@ same. The scenes are listed in `REEL` in `skyscape/showcase.py`.
 
 - Each monitor gets its slice via the fork's per-monitor override
   (`~/.config/caelestia/monitors/<name>/shell.json` → `background.wallpaper`).
-- The whole panorama is set as the global wallpaper with `caelestia wallpaper -N`,
-  so the scheme comes from the whole sky and dark mode is kept.
+- The whole panorama is set as the global wallpaper with `caelestia wallpaper -N`, which
+  keeps dark mode. The scheme comes from a thumbnail of the sky alone, or at night a lit
+  window could become the accent.
 - Location: the shell's `services.weatherLocation`. Weather: Open-Meteo, with rain,
   temperature, humidity and wind measured by GeoSphere Austria's Bregenz station (used
   within 15 km of it; without it, Open-Meteo alone).
